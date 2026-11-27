@@ -6069,6 +6069,34 @@ console.log('--- Test processUnreadEmails: quota transient usa backoff breve ind
   assert(undefinedSentinelDelay === 60000, `sentinella undefined non deve simulare quota giornaliera, ottenuto ${undefinedSentinelDelay}`);
 }
 
+for (const exhausted of [true, false]) {
+  const threads = [createExternalThread('piano-1'), createExternalThread('piano-2')];
+  const processor = new EmailProcessor({ gmailService: {
+    getUnprocessedUnreadThreads: () => threads,
+    getMessageIdsWithLabel: () => new Set()
+  } });
+  processor._hasUnreadMessagesToProcess = () => true;
+  let attempts = 0;
+  const labels = [];
+  let checkpoint;
+  processor.processThread = () => {
+    attempts++;
+    const result = {};
+    ThreadGeneration.generate({
+      config: {}, geminiService: { isPrimaryExhausted: exhausted },
+      _isNearDeadline: () => false, _buildGenerationStrategies_: () => ({ attemptStrategy: [] }),
+      _classifyError: processor._classifyError.bind(processor)
+    }, { result, markFailureForCurrentBurst: label => labels.push(label) });
+    return result;
+  };
+  processor._storeBatchCheckpointAndScheduleContinuation_ = (pending, index) => {
+    checkpoint = pending[index].getId();
+  };
+  processor.processUnreadEmails('kb', '', true);
+  assert(attempts === 1 && !labels.length, 'Piano vuoto: arresto prima delle marcature');
+  assert(checkpoint === threads[0].getId(), 'Il checkpoint deve riprendere dal primo thread');
+}
+
 console.log('--- Test processUnreadEmails: stop su errore infrastrutturale retryable ---');
 {
   let checkpointStartIndex = null;

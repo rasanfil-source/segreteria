@@ -1049,7 +1049,7 @@ function testUpdateMemoryLockFailureUsesExponentialBackoff() {
             'updateMemory deve ritornare false dopo MAX_RETRIES se il lock resta occupato'
         );
 
-        const expectedSleeps = [200, 400, 800, 1600, 3200];
+        const expectedSleeps = [200, 400, 800, 1600];
         assert(
             sleeps.length === expectedSleeps.length,
             `Attesi ${expectedSleeps.length} backoff sleep prima del fallimento finale, ottenuti ${sleeps.length}`

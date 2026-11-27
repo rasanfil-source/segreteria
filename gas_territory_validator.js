@@ -87,7 +87,7 @@ var TerritoryValidator = class TerritoryValidator {
 
     _buildAbbreviationRegexes_() {
         return Object.entries({
-            '(?:\\bs\\.\\s*|\\bs\\s+)': 'san ',
+            '^s(?:\\.\\s*|\\s+)': 'san ',
             '(?:^\\s*v\\.\\s*le\\b)': 'viale ',
             '(?:^\\s*p\\.\\s*zza\\b)': 'piazza ',
             '(?:^\\s*p\\.?\\s*za\\b)': 'piazza ',
@@ -97,7 +97,7 @@ var TerritoryValidator = class TerritoryValidator {
             '(?:^\\s*l\\.?\\s*tevere\\b)': 'lungotevere ',
             '(?:^\\s*l\\.\\s*|^\\s*l\\s+)': 'largo ',
             '(?:^\\s*v\\.\\s*|^\\s*v\\s+)(?!ia)': 'via ',
-            '(?:\\bc\\.\\s*|\\bc\\s+)': 'corso ',
+            '^c(?:\\.\\s*|\\s+)': 'corso ',
             '(?:\\bl\\.?\\s*tevere\\b)': 'lungotevere '
         }).map(([pattern, replacement]) => ({
             regex: new RegExp(pattern, 'gi'),
@@ -198,7 +198,7 @@ var TerritoryValidator = class TerritoryValidator {
         if (!name) return '';
 
         let trimmed = String(name)
-            .replace(/\.(?=\s+[A-Z\u00C0-\u00DE])/g, '\n')
+            .replace(/(?<!\b[A-Z\u00C0-\u00DE])\.(?=\s+[A-Z\u00C0-\u00DE])/g, '\n')
             .split(/[\n\r,;:?!()[\]{}]/)[0]
             .trim();
 
@@ -424,7 +424,8 @@ var TerritoryValidator = class TerritoryValidator {
         for (const stopWord of stopWords) {
             const escaped = stopWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
             const inlineRegex = new RegExp(`(^|[^\\wÀ-ÖØ-öø-ÿ])${escaped}(?![\\wÀ-ÖØ-öø-ÿ])\\s*:?`, 'gi');
-            sanitized = sanitized.replace(inlineRegex, '$1\n');
+            const keepAddressCue = ['parrocchia', 'indirizzo', 'residenza'].includes(stopWord);
+            sanitized = sanitized.replace(inlineRegex, keepAddressCue ? '$1\n' + stopWord + '\n' : '$1\n');
         }
 
         sanitized = sanitized

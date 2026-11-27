@@ -131,8 +131,22 @@ vm.runInContext(`
 `, context);
 assert.deepStrictEqual(Array.from(context.targetLimited), ['ta', 'tb', 'tc']);
 assert.deepStrictEqual(Array.from(context.queryResults), ['q0', 'q1', 'q2']);
-assert.deepStrictEqual(Array.from(context.queryOffsets), [0, 1, 2]);
+assert.deepStrictEqual(Array.from(context.queryOffsets), [0, 0, 1, 0, 2]);
 assert.strictEqual(context.queryCursor.offset, 0);
+properties.delete('gmail_discovery_cursor_query');
+vm.runInContext(`
+  CONFIG.MESSAGE_DISCOVERY_MODE = 'query';
+  const inbox = ['primo', 'secondo'];
+  GmailApp.search = (_, start, count) => inbox.slice(start, start + count).map(id => ({
+    getId: () => id, getMessages: () => [{ getId: () => id, isUnread: () => true }]
+  }));
+  const discoverFirst = () => service.getUnprocessedUnreadThreads('IA', 'Errore', 'Verifica', 150, 1, 3)[0].getId();
+  discoverFirst();
+  inbox.unshift('nuovo');
+  globalThis.afterNewArrival = discoverFirst();
+  CONFIG.MESSAGE_DISCOVERY_MODE = 'metadata';
+`, context);
+assert.strictEqual(context.afterNewArrival, 'nuovo');
 assert.strictEqual(context.nativeAfterDefiniteFailure, 1);
 console.log('OK: limite thread, avanzamento query e fallback per rifiuto definitivo');
 

@@ -414,10 +414,12 @@ ${addressLines.join('\n\n')}
         },
         classification: {
           category: promptContextCategory,
+          topic: classification.topic || quickCheck?.classification?.topic || '',
           subIntents: classification.subIntents || {},
           currentSignals: classification.currentSignals || [],
           confidence: classification.confidence || 0.8
         },
+        canonicalAttachmentRequest: deps.promptEngine?._attachmentIntentIndicatesSbattezzo_?.(attachmentIntentContext) === true,
         requestType: requestType,
         memory: {
           exists: hasMeaningfulMemoryContext_(memoryContext),

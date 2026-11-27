@@ -237,7 +237,15 @@ var ThreadGeneration = {
     progress.clear();
     if (!response) {
       const errorToReport = generationError || initialError;
-      const errorClass = errorToReport ? deps._classifyError(errorToReport) : { type: 'UNKNOWN', retryable: false, message: 'Generation strategies exhausted' };
+      if (!errorToReport) {
+        const exhausted = Boolean(deps.geminiService && deps.geminiService.isPrimaryExhausted);
+        result.status = 'error';
+        result.errorClass = exhausted ? 'QUOTA_EXCEEDED' : 'CONFIG_ERROR';
+        result.retryable = exhausted;
+        result.error = exhausted ? 'PRIMARY_QUOTA_EXHAUSTED' : 'Nessuna strategia di generazione utilizzabile';
+        return { terminal: true };
+      }
+      const errorClass = deps._classifyError(errorToReport);
       console.error('🛑 TUTTE le strategie di generazione sono fallite.');
       if (errorToReport && errorToReport.code === 'TRUNCATED_OUTPUT') {
         markFailureForCurrentBurst('validation', { reason: 'truncated_output' });

@@ -216,10 +216,13 @@ function _buildControlloStatusFormula_() {
     'shift;MOD(32+2*MOD(century;4)+2*INT(MOD(yr;100)/4)-epact-MOD(MOD(yr;100);4);7);' +
     'correction;INT((golden+11*epact+22*shift)/451);easter;DATE(yr;3;22)+epact+shift-7*correction;' +
     'startval;INDEX($B$10:$B$16;WEEKDAY(TODAY();2));endval;INDEX($D$10:$D$16;WEEKDAY(TODAY();2));' +
+    'prevstart;INDEX($B$10:$B$16;WEEKDAY(TODAY()-1;2));prevend;INDEX($D$10:$D$16;WEEKDAY(TODAY()-1;2));' +
+    'prevstartHour;IF(prevstart<1;prevstart*24;prevstart);prevendHour;IF(prevend<1;prevend*24;prevend);' +
     'starthour;IF(startval<1;startval*24;startval);endhour;IF(endval<1;endval*24;endval);hourNow;MOD(NOW();1)*24;' +
     'IF($B$2="Spento";"🔴 Spento";IF(OR(' + specialDays + ');"🟢 Attiva (festività)";' +
     'IF(SUMPRODUCT((TODAY()>=IF(ISNUMBER($B$5:$B$7);$B$5:$B$7;$C$5:$C$7))*(TODAY()<=$D$5:$D$7)*(IF(ISNUMBER($B$5:$B$7);$B$5:$B$7;$C$5:$C$7)<>"")*($D$5:$D$7<>""))>0;"🟢 Attiva (Ferie/H24)";' +
-    'IF(OR(startval="";endval="");"🟢 Attiva";IF(IF(starthour<=endhour;AND(hourNow>=starthour;hourNow<endhour);OR(hourNow>=starthour;hourNow<endhour));"🟡 Sospesa (orari)";"🟢 Attiva"))))))';
+    'IF(OR(AND(prevstart<>"";prevend<>"";prevstartHour>prevendHour;hourNow<prevendHour);' +
+    'AND(startval<>"";endval<>"";hourNow>=starthour;OR(starthour>endhour;hourNow<endhour)));"🟡 Sospesa (orari)";"🟢 Attiva")))))';
 }
 
 function applyFormulaWithLocaleFallback_(range, formula) {

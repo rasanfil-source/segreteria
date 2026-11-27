@@ -1077,10 +1077,15 @@ var GmailService = class GmailService {
             const cursorSignature = JSON.stringify([labelName, errorLabel, validationLabel, skipLabel,
                 Number.isFinite(this._getFiniteOptionNumber_(options, 'staleOnlyMs'))]);
             const cursor = this._readDiscoveryCursor_('query', cursorSignature);
-            const searchOffset = Number.isInteger(cursor.offset) && cursor.offset > 0 ? cursor.offset : 0;
+            let searchOffset = Number.isInteger(cursor.offset) && cursor.offset > 0 ? cursor.offset : 0;
+            let head = cursor.head || '';
+            const headSignature = thread => thread ? thread.getId() + '/' +
+                (typeof thread.getLastMessageDate === 'function' ? Number(thread.getLastMessageDate()) : '') : '';
             let searchResult = [];
             try {
+                if (searchOffset > 0 && headSignature((GmailApp.search(query, 0, 1) || [])[0]) !== head) searchOffset = 0;
                 searchResult = GmailApp.search(query, searchOffset, discoveryPool);
+                if (!searchOffset && Array.isArray(searchResult)) head = headSignature(searchResult[0]);
             } catch (searchError) {
                 console.error(`❌ _discoverByQuery: GmailApp.search fallita: ${searchError.message}`);
                 const metadataFallback = this._fallbackToMetadataDiscoveryFromQuery_(
@@ -1139,6 +1144,7 @@ var GmailService = class GmailService {
             }
 
             this._writeDiscoveryCursor_('query', cursorSignature, {
+                head,
                 offset: visitedThreads === nativeThreads.length && nativeThreads.length < discoveryPool
                     ? 0 : searchOffset + visitedThreads
             });
@@ -2023,7 +2029,12 @@ var GmailService = class GmailService {
                 continue;
             }
 
+            const textBudgetExhausted = settings.textBudgetExhausted || (maxTotalChars > 0 && totalTextChars >= maxTotalChars);
             if (mimeType.includes('text/plain') || mimeType.includes('text/csv')) {
+                if (textBudgetExhausted) {
+                    result.skipped.push({ name, reason: 'max_total_chars' });
+                    continue;
+                }
                 try {
                     const rawText = attachment.getDataAsString() || '';
                     let text = rawText;
@@ -2101,6 +2112,10 @@ var GmailService = class GmailService {
 
             // Excel (XLS/XLSX): preferisci testo contestuale invece di blob PDF
             if (isExcel) {
+                if (textBudgetExhausted) {
+                    result.skipped.push({ name, reason: 'max_total_chars' });
+                    continue;
+                }
                 try {
                     const googleMimeType = this._officeMimeMap[mimeType]
                         || 'application/vnd.google-apps.spreadsheet';
@@ -2245,7 +2260,9 @@ var GmailService = class GmailService {
                     name: tempFileName,
                     mimeType: googleMime
                 };
-                const file = Drive.Files.create(resource, attachmentBlob.copyBlob(), {
+                const media = attachmentBlob.copyBlob();
+                if (correctedMimeType) media.setContentType(originalMime);
+                const file = Drive.Files.create(resource, media, {
                     fields: 'id,mimeType'
                 });
                 fileId = file && file.id ? file.id : null;
@@ -2382,6 +2399,7 @@ var GmailService = class GmailService {
                     name: `OCR_${fileName}`,
                     mimeType: googleMimeType
                 };
+                if (correctedMimeType) blob.setContentType(originalMime);
                 const file = Drive.Files.create(resource, blob, {
                     fields: 'id,mimeType'
                 });

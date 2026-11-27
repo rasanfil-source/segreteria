@@ -325,6 +325,7 @@ var ResponseValidator = class ResponseValidator {
 
     // === SEMANTIC VALIDATION (score basso o rischio di trasferimento acritico dalla KB) ===
     // Valuta solo i blocchi residui dopo l'eventuale perfezionamento.
+    const hasDeterministicErrors = validationResult.errors.length > 0;
     const hasDeterministicBlocker = ['exposedReasoning', 'content'].some(key => {
       const result = validationResult.details[key];
       return result && Array.isArray(result.errors) && result.errors.length > 0;
@@ -333,9 +334,10 @@ var ResponseValidator = class ResponseValidator {
     const semanticSettings = typeof CONFIG !== 'undefined' && CONFIG.SEMANTIC_VALIDATION || {};
     const coverageRequired = semanticSettings.enabled === true && semanticSettings.completenessAlways === true;
     const coverageEnforced = coverageRequired && semanticSettings.completenessMode === 'enforce';
-    const presenceRequired = semanticSettings.enabled !== false;
-    const forceKnowledgeRelevanceReview = knowledgeContextualization.requiresSemanticReview === true ||
-      /\b(?:dispensa|nullit[aà]|invalid[oa]|garantiamo|garantito|non\s+(?:serve|occorre|[eè]\s+necessario)\s+(?:il\s+|un\s+)?(?:certificato|documento|permesso)|(?:pu[oò]|puoi|potete)\s+(?:comunque\s+)?(?:sposar[\p{L}]*|ricevere\s+il\s+sacramento))(?![\p{L}\p{N}_])/iu.test(currentResponse.normalize('NFC'));
+    const semanticAvailableOrRequired = Boolean(this.semanticValidator) || semanticSettings.enabled === true;
+    const presenceRequired = semanticAvailableOrRequired && semanticSettings.enabled !== false;
+    const forceKnowledgeRelevanceReview = semanticAvailableOrRequired && (knowledgeContextualization.requiresSemanticReview === true ||
+      /\b(?:dispensa|nullit[aà]|invalid[oa]|garantiamo|garantito|non\s+(?:serve|occorre|[eè]\s+necessario)\s+(?:il\s+|un\s+)?(?:certificato|documento|permesso)|(?:pu[oò]|puoi|potete)\s+(?:comunque\s+)?(?:sposar[\p{L}]*|ricevere\s+il\s+sacramento))(?![\p{L}\p{N}_])/iu.test(currentResponse.normalize('NFC')));
     if (!hasDeterministicBlocker && (presenceRequired || forceKnowledgeRelevanceReview) && !this.semanticValidator) {
       validationResult.pendingSemanticReview = 'semantic_unavailable';
       validationResult.isValid = false;
@@ -544,6 +546,7 @@ var ResponseValidator = class ResponseValidator {
     return {
       isValid: validationResult.isValid && !validationResult.pendingSemanticReview,
       pendingSemanticReview: validationResult.pendingSemanticReview || null,
+      hasDeterministicErrors,
       score: validationResult.score,
       errors: validationResult.errors,
       warnings: validationResult.warnings,
@@ -2154,9 +2157,9 @@ var ResponseValidator = class ResponseValidator {
       .replace(verificationClausePattern, ' ')
       .replace(/\bnon\s+(?:è|e['’])\s+(?:nel|nella|in)\s+(?:nostro|nostra)\s+(?:territorio|parrocchia|competenza)/gi, '.');
     const outsidePatterns = [
-      /\b(?:outside|not\s+(?:within|in|part\s+of))\s+(?:the\s+|our\s+)?parish(?:\s+territory)?\b/,
+      /\b(?:outside|not\s+(?:fall\s+within|within|in|part\s+of))\s+(?:the\s+|our\s+)?parish(?:\s+territory)?\b/,
       /\b(?:no\s+(?:pertenece|esta)|fuera)\s+(?:a\s+|de\s+|del\s+|en\s+)?(?:la\s+)?(?:parroquia|territorio)\b/,
-      /\b(?:ne\s+fait\s+pas\s+partie\s+de|hors\s+de|en\s+dehors\s+de)\s+(?:la\s+)?paroisse\b/,
+      /\b(?:n['’]est\s+pas\s+dans|ne\s+fait\s+pas\s+partie\s+de|hors\s+de|en\s+dehors\s+de)\s+(?:la\s+)?paroisse\b/,
       /\b(?:nicht\s+(?:im|in\s+der)|ausserhalb\s+(?:der|des))\s+(?:pfarrei|pfarrgebiet|pfarrgebiets)\b/,
       /\b(?:nao\s+pertence\s+a|fora\s+d[ao])\s*(?:a\s+)?(?:paroquia|territorio)\b/,
       /\bnon\s+rientra(?:no)?\b/,
@@ -2224,7 +2227,9 @@ var ResponseValidator = class ResponseValidator {
     const checks = [];
     // Le frasi separate sono indipendenti, anche quando il predicato precede
     // l'indirizzo ("Non rientra nel territorio via Flaminia 20").
-    const clauses = String(response || '').replace(/\bn\./gi, 'n').split(/[.!?;\n]+/).map(normalize).filter(Boolean);
+    const clauses = String(response || '').replace(/\bn\./gi, 'n')
+      .split(/[.!?;\n]+|(?:,\s*|\s+(?:mentre|invece|ma|e)\s+)(?=(?:non\s+)?(?:rientra(?:no)?|fa(?:nno)?\s+parte)\b)/i)
+      .map(normalize).filter(Boolean);
     clauses.forEach(text => {
       const mentions = [];
       entries.forEach((entry, index) => {

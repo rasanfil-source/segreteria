@@ -74,8 +74,7 @@ assert.equal(JSON.parse(values.get('EMAIL_BATCH_CHECKPOINT')).retryCount, 1);
 
 for (const prefix of ['Re', 'Rif', 'AW', 'FW', 'Fwd', 'TR', 'I', 'WG', 'INC']) {
   const subject = prefix + ': Certificato di battesimo';
-  const inferred = /^(Re|Rif|AW)$/.test(prefix);
-  const expected = JSON.stringify(c.classifyEmail(subject, '', inferred, 'person@example.org'));
+  const expected = JSON.stringify(c.classifyEmail(subject, '', true, 'person@example.org'));
   for (const args of [[subject, ''], [subject, '', 'person@example.org'], [subject, '', undefined, 'person@example.org'], [subject, '', null, 'person@example.org']]) {
     assert.equal(JSON.stringify(c.classifyEmail(...args)), expected, prefix);
   }

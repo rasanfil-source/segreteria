@@ -63,7 +63,9 @@ var ThreadValidation = {
           finalResponse = validation.fixedResponse;
         }
       }
-      if (handlePendingSemanticReview(validation)) return { terminal: true };
+      const canCorrectWhilePending = validation.hasDeterministicErrors ||
+        validation.pendingSemanticReview === 'semantic_presence_uncertain';
+      if (!canCorrectWhilePending && handlePendingSemanticReview(validation)) return { terminal: true };
 
       const retryConfig = (typeof CONFIG !== 'undefined' && CONFIG.INTELLIGENT_RETRY) ? CONFIG.INTELLIGENT_RETRY : null;
       const retryEnabled = retryConfig && retryConfig.enabled !== false;
@@ -252,6 +254,7 @@ var ThreadValidation = {
           return { terminal: true };
         }
 
+        if (handlePendingSemanticReview(validation)) return { terminal: true };
         const retryNote = retryAttempted ? ' (dopo retry)' : '';
         console.warn(`   🛑 Validazione FALLITA${retryNote} (punteggio: ${validation.score.toFixed(2)})`);
 

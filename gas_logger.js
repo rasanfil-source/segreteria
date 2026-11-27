@@ -170,7 +170,8 @@ Script ID: ${this.config.SCRIPT_ID || 'Unknown'}
       let lockAcquired = false;
 
       try {
-        if (lock && typeof lock.tryLock === 'function') {
+        const callerHoldsLock = lock && typeof lock.hasLock === 'function' && lock.hasLock();
+        if (lock && !callerHoldsLock && typeof lock.tryLock === 'function') {
           lockAcquired = lock.tryLock(2000);
           if (!lockAcquired) {
             console.warn('Notifica errore saltata: lock throttle non disponibile');

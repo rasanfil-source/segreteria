@@ -94,6 +94,19 @@ calls = [];
 assert.throws(()=>service._runConfiguredTask_('semantic', name=>{calls.push(name); throw Error('404 cachedContent missing');}), /cachedContent/);
 assert.equal(calls.length,1, 'cache miss does not retire models');
 
+service.backupKey = null;
+for (const failure of [Object.assign(Error('Quota modello (429)'), {code:'MODEL_QUOTA_EXCEEDED'}), Error('HTTP 503')]) {
+  const tried = [];
+  const output = service._runConfiguredTask_('quick_check', name => {
+    tried.push(name);
+    if (tried.length === 1) throw failure;
+    return 'ok';
+  });
+  assert.equal(output, 'ok');
+  assert.deepEqual(tried, ['gemini-future-lite', 'gemini-flash-lite-latest']);
+}
+service.backupKey = 'backup';
+
 // Il limitatore percorre la catena configurata dopo risposte 404 consecutive, anche con un solo tentativo ripetuto.
 const limiter = Object.create(ctx.GeminiRateLimiter.prototype);
 Object.assign(limiter, {models:config.GEMINI_MODELS, strategies:config.MODEL_STRATEGY,
@@ -110,6 +123,14 @@ const response = limiter.executeRequest('semantic', name=>{
 }, {maxRetries:1, estimatedTokens:10});
 assert.equal(response.result,'success');
 assert.equal(response.actualTokens,37);
+const quotaAttempts = [];
+const afterQuota = limiter.executeRequest('quick_check', (name, context) => {
+  quotaAttempts.push([name, context.usesBackupKey]);
+  if (quotaAttempts.length < 3) throw Object.assign(Error('Quota modello (429)'), {code:'MODEL_QUOTA_EXCEEDED'});
+  return 'quota-fallback';
+}, {maxRetries:1});
+assert.equal(afterQuota.result, 'quota-fallback');
+assert.equal(quotaAttempts.length, 3);
 assert.deepEqual(calls,['gemini-future-lite','gemini-flash-lite-latest','gemini-future-flash']);
 calls = [];
 assert.throws(()=>limiter.executeRequest('semantic', name=>{calls.push(name); throw Error('404 model not found');}, {maxRetries:1}),/404/);

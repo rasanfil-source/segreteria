@@ -47,9 +47,6 @@ function classifyError(error) {
         return { type: ErrorTypes.QUOTA_EXCEEDED, retryable: true, message: rawMessage };
     }
 
-    if (error && typeof error === 'object' && error.isTransient === true) {
-        return { type: ErrorTypes.NETWORK, retryable: true, message: rawMessage };
-    }
 
     if (message.includes('rate_limiter_lock_timeout')) {
         return { type: ErrorTypes.NETWORK, retryable: true, message: rawMessage };
@@ -109,6 +106,9 @@ function classifyError(error) {
         return { type: ErrorTypes.TIMEOUT, retryable: true, message: rawMessage };
     }
 
+    if (error && error.isTransient === true) {
+        return { type: ErrorTypes.NETWORK, retryable: true, message: rawMessage };
+    }
     if (message.includes('invalid_argument') || /\bfatal\s*:/.test(message)) {
         return { type: ErrorTypes.FATAL, retryable: false, message: rawMessage };
     }

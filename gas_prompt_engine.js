@@ -778,20 +778,13 @@ Vincoli:
       console.warn(`⚠️ Allegati eccedono il budget prompt (${attachmentPayloadGuard.originalLength} chars), tronco a ${attachmentPayloadGuard.limit} chars`);
     }
 
-    let kbCharsLimit;
-    if (OVERHEAD_TOKENS >= MAX_SAFE_TOKENS) {
-      console.warn(`⚠️ PromptEngine: overhead (${OVERHEAD_TOKENS} token) >= budget totale (${MAX_SAFE_TOKENS}). KB ridotta al minimo operativo.`);
-      kbCharsLimit = Math.floor(1500 * 3.2);
-    } else {
-      const ocrTokens = this.estimateTokens(workingAttachmentsContext || '');
-      const availableForKB = Math.max(1500, ((MAX_SAFE_TOKENS - OVERHEAD_TOKENS - ocrTokens) * KB_BUDGET_RATIO));
-      kbCharsLimit = Math.floor(availableForKB * 3.2);
-    }
-    // Il budget KB in token*3.2 può superare il tetto caratteri dell'intero prompt
-    // nelle configurazioni con budget token elevato. Senza questo clamp la KB non viene
-    // troncata e addSection la scarta in blocco, oppure consuma il budget e fa
-    // saltare le sezioni di sistema non forzate (checklist, reminder anti-leak).
-    kbCharsLimit = Math.min(kbCharsLimit, Math.max(Math.floor(1500 * 3.2), Math.floor(MAX_SAFE_PROMPT_CHARS * KB_BUDGET_RATIO)));
+    const kbBudgetForAttachments = text => {
+      const remainingTokens = MAX_SAFE_TOKENS - OVERHEAD_TOKENS - this.estimateTokens(text || '');
+      const tokenBudgetChars = Math.floor(Math.max(1500, remainingTokens * KB_BUDGET_RATIO) * 3.2);
+      const characterBudget = Math.max(4800, Math.floor(MAX_SAFE_PROMPT_CHARS * KB_BUDGET_RATIO));
+      return Math.min(tokenBudgetChars, characterBudget);
+    };
+    const kbCharsLimit = kbBudgetForAttachments(workingAttachmentsContext);
 
     const aiCoreLiteText = this._normalizePromptTextInput(aiCoreLite, '');
     const aiCoreText = this._normalizePromptTextInput(aiCore, '');
@@ -913,10 +906,7 @@ Vincoli:
         workingAttachmentsContext = workingAttachmentsContext.slice(0, Math.max(0, attachmentLimit - 1)).trim() + '…';
       }
 
-      const reducedOcrTokens = this.estimateTokens(workingAttachmentsContext || '');
-      const revisedKbCharsLimit = Math.round(
-        Math.max(1500, ((MAX_SAFE_TOKENS - OVERHEAD_TOKENS - reducedOcrTokens) * KB_BUDGET_RATIO)) * 3.2
-      );
+      const revisedKbCharsLimit = kbBudgetForAttachments(workingAttachmentsContext);
       const revisedRawEffectiveKbCharsLimit = revisedKbCharsLimit - aiCoreLiteSectionOverhead - kbSectionOverhead;
       const revisedEffectiveKbCharsLimit = Math.max(500, revisedRawEffectiveKbCharsLimit);
 

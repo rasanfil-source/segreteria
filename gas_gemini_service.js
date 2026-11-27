@@ -616,9 +616,13 @@ ${lines.join('\n')}
   }
 
   static isOfficeVisitLogisticsRequest(emailSubject, emailContent) {
-    const text = `${emailSubject || ''} ${emailContent || ''}`;
+    if (typeof Classifier === 'function' && typeof Classifier.prototype._isOfficeVisitLogisticsRequest === 'function') {
+      return Classifier.prototype._isOfficeVisitLogisticsRequest(`${emailSubject || ''}. ${emailContent || ''}`);
+    }
+    const text = `${emailSubject || ''}. ${emailContent || ''}`
+      .replace(/\bnon\s+(?:(?:posso|possiamo|potrei|potremmo|vorrei|vorremmo|riesco\s+a)\s+)?(?:passare|venire|presentarmi|presentarci|passo|passiamo|vengo|veniamo)\b/gi, ' ');
     return /\b(?:posso|possiamo|potrei|potremmo|vorrei|vorremmo)\s+(?:passare|venire|presentarmi|presentarci)\b/i.test(text) ||
-      /\b(?:passo|passiamo|vengo|veniamo)\s+(?:oggi|domani|dopodomani|lunedi|lunedì|martedi|martedì|mercoledi|mercoledì|giovedi|giovedì|venerdi|venerdì|sabato|domenica)\b/i.test(text) ||
+      /\b(?:passo|passiamo|vengo|veniamo)\s+(?:oggi|domani|dopodomani|luned[iì]|marted[iì]|mercoled[iì]|gioved[iì]|venerd[iì]|sabato|domenica)(?![\p{L}\p{N}_])/iu.test(text) ||
       /\b(?:passare|venire|presentarmi|presentarci)\s+(?:oggi|domani|dopodomani|in\s+segreteria|presso\s+la\s+segreteria)\b/i.test(text);
   }
 
@@ -975,7 +979,7 @@ Output JSON:
       error._nonRetryable = true;
       throw error;
     }
-    const textResponse = parts.map(p => p.text || '').join('').trim();
+    const textResponse = parts.filter(p => p && p.thought !== true).map(p => p.text || '').join('').trim();
 
     console.log(`Quick check: risposta ricevuta (${textResponse.length} caratteri)`);
 
@@ -1594,7 +1598,8 @@ var GeminiService = class GeminiService {
     if (!candidates.length) candidates.push({name:this.getModelNameForTask(taskType), usesBackupKey:false});
     for (const candidate of candidates) {
       const {name, usesBackupKey} = candidate;
-      if (unavailableNames.has(name) || (usesBackupKey && !this.backupKey)) continue;
+      if (unavailableNames.has(name) || (!usesBackupKey && this.isPrimaryExhausted) ||
+          (usesBackupKey && (!this.backupKey || this.backupKey === this.primaryKey || options.allowBackupKey === false))) continue;
       try {
         return this._withRetry(() => requestFn(name, {usesBackupKey}), taskType, options.maxRetries);
       } catch (error) {
@@ -1604,11 +1609,12 @@ var GeminiService = class GeminiService {
           unavailableNames.add(name);
           continue;
         }
-        if (this._canFailoverToBackupKey_(error, usesBackupKey ? this.backupKey : this.primaryKey)) continue;
+        if (error.code === 'MODEL_QUOTA_EXCEEDED' || /\b503\b/.test(message) ||
+            this._canFailoverToBackupKey_(error, usesBackupKey ? this.backupKey : this.primaryKey)) continue;
         throw error;
       }
     }
-    throw lastError || new Error('CONFIG_ERROR: nessun modello per ' + taskType);
+    throw lastError || new Error(this.isPrimaryExhausted ? 'PRIMARY_QUOTA_EXHAUSTED' : 'CONFIG_ERROR: nessun modello per ' + taskType);
   }
 
   generateForTask(taskType, prompt, options = {}) {
@@ -1977,12 +1983,13 @@ var GeminiService = class GeminiService {
         responseCode = response.getResponseCode();
         fetchError = null;
       } catch (backupError) {
-        throw new Error(`Errore connessione API (anche con backup): ${backupError.message}`);
+        fetchError = backupError;
       }
     }
 
     if (fetchError) {
-      throw new Error(`Errore connessione API: ${fetchError.message}`);
+      const message = String(fetchError.message || fetchError).replace(/([?&]key=)[^&\s]+/gi, '$1[REDACTED]');
+      throw Object.assign(new Error(`Errore connessione API: ${message}`), { isTransient: true });
     }
 
     if (typeof responseCode === 'undefined') {
@@ -1992,7 +1999,9 @@ var GeminiService = class GeminiService {
     // responseCode è già valorizzato dal percorso principale o dalla chiave di riserva.
 
     if (responseCode === 429) {
-      throw new Error('QUOTA_EXHAUSTED_ALL_KEYS: Limite quota raggiunto su tutte le chiavi disponibili (429)');
+      throw Object.assign(new Error('Quota Gemini esaurita per il modello selezionato (429)'), {
+        code: 'MODEL_QUOTA_EXCEEDED', _nonRetryable: true
+      });
     }
     if ([500, 502, 503, 504].includes(responseCode)) {
       const transientError = new Error(`Errore server Gemini(${responseCode})`);
@@ -2001,7 +2010,9 @@ var GeminiService = class GeminiService {
     }
 
     if (responseCode !== 200) {
-      throw new Error(`Errore API: ${responseCode}`);
+      const body = String(response.getContentText() || '');
+      const reason = body.match(/API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED|INVALID_ARGUMENT|NOT_FOUND|models\/[\w.-]+/i);
+      throw new Error(`Errore API: ${responseCode}${reason ? ' ' + reason[0] : ''}`);
     }
 
     return EmailQuickCheckPolicy.normalizeApiResponse(response.getContentText(), detection, intentContext, {
@@ -2289,7 +2300,7 @@ var GeminiService = class GeminiService {
 
     const portugueseUniqueKeywords = [
       'olá', 'obrigado', 'obrigada', 'agradecemos', 'agradeço',
-      'por favor', 'bom dia', 'boa tarde', 'boa noite',
+      'bom dia', 'boa tarde', 'boa noite',
       'missa', 'missas', 'igreja', 'paróquia',
       'atenciosamente', 'cumprimentos', 'atualização'
     ];
@@ -2897,6 +2908,8 @@ Testo:
             return this._quickCheckWithModel(emailContent, emailSubject, modelName, detection, intentContext, selectedApiKey, maxOutputTokens);
           },
           {
+            allowBackupKey: !!this.backupKey && this.backupKey !== this.primaryKey,
+            requireBackupKey: this.isPrimaryExhausted === true,
             estimatedTokens: this._estimateTokens(EmailQuickCheckPolicy.buildPrompt(emailContent, emailSubject, intentContext).prompt)
           }
         );
@@ -3242,12 +3255,7 @@ function parseGeminiJsonLenient(text) {
   if (start === -1) {
     throw new Error('Nessun payload JSON trovato');
   }
-  const openingChar = cleaned[start];
-  const end = cleaned.lastIndexOf(openingChar === '{' ? '}' : ']');
-
-  cleaned = (end === -1 || end < start)
-    ? cleaned.substring(start).trim()
-    : cleaned.substring(start, end + 1).trim();
+  cleaned = cleaned.substring(start).trim();
 
   // 3) Recupero troncamenti: bilancia parentesi graffe mancanti
   cleaned = _tryBalanceJsonBraces(cleaned);
@@ -3352,11 +3360,13 @@ function _tryBalanceJsonBraces(text) {
     else if (ch === '}' || ch === ']') {
       if (stack.length > 0 && stack[stack.length - 1] === ch) {
         stack.pop();
+        if (stack.length === 0) return text.slice(0, i + 1);
       }
     }
   }
 
   let balanced = text;
+  if (stringDelimiter && escaped) balanced += '\\';
   if (stringDelimiter) balanced += stringDelimiter;
   while (stack.length > 0) {
     balanced += stack.pop();

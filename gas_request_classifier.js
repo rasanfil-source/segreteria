@@ -277,6 +277,8 @@ var RequestTypeClassifier = class RequestTypeClassifier {
       requestType = 'doctrinal';
     } else if (dimensions.pastoral >= 0.6 && dimensions.pastoral > dimensions.technical) {
       requestType = 'pastoral';
+    } else if (dimensions.pastoral >= 0.6 && dimensions.technical >= 0.6) {
+      requestType = 'mixed';
     } else if (dimensions.technical >= 0.6) {
       requestType = 'technical';
     } else {
@@ -464,7 +466,7 @@ var RequestTypeClassifier = class RequestTypeClassifier {
         continue;
       }
 
-      if (/^--\s*$/.test(stripped) || /^__+$/.test(stripped) || /^inviato da/i.test(stripped)) {
+      if (/^--\s*$/.test(stripped) || /^__+$/.test(stripped) || /^inviato da\b/i.test(stripped)) {
         inSignature = true;
       }
 
@@ -670,6 +672,10 @@ Fornisci informazioni sulla procedura senza giudizio o moralizzazione.
 L'accompagnamento pastorale in questo caso è limitato alla cortesia formale.
 ${sep}
 `;
+    }
+
+    if (reqType === 'formal') {
+      return 'Richiesta formale: rispondi con registro istituzionale e indica i passi amministrativi documentati.';
     }
 
     if (reqType === 'technical') {

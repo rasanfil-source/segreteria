@@ -568,13 +568,15 @@ function scanStaleUnreadThreads_(maxAgeHours, searchLimit, maxLookbackDays, stat
       // prima di passare al controllo dettagliato per-messaggio.
       for (let threadIndex = 0; threadIndex < threads.length; threadIndex++) {
         const thread = threads[threadIndex];
+        const firstMessageIndex = state.messageOffset || 0;
+        state.messageOffset = 0;
         try {
           if (thread && typeof thread.refresh === 'function') thread.refresh();
           // Verifichiamo a livello messaggio: un thread può contenere vecchie
           // risposte già terminali e nuovi follow-up ancora elaborabili.
           const messages = thread && typeof thread.getMessages === 'function' ? thread.getMessages() : null;
           if (!Array.isArray(messages)) { scanUnknown = true; continue; }
-          for (let index = state.messageOffset || 0; index < messages.length; index++) {
+          for (let index = firstMessageIndex; index < messages.length; index++) {
             if (inspectedMessages >= 200) {
               state.offset = offset + threadIndex;
               state.messageOffset = index;
@@ -2406,6 +2408,7 @@ function parseDateSafe(input, fallback = null, explicitTimeZone = null) {
           ? Session.getScriptTimeZone()
           : 'Europe/Rome');
       const noonUtcGuess = new Date(`${match[1]}-${match[2]}-${match[3]}T12:00:00Z`);
+      if (Number.isNaN(noonUtcGuess.getTime()) || noonUtcGuess.toISOString().slice(0, 10) !== trimmed) return fallback;
       try {
         const y = Utilities.formatDate(noonUtcGuess, tz, 'yyyy');
         const m = Utilities.formatDate(noonUtcGuess, tz, 'MM');
@@ -2472,7 +2475,7 @@ function _parseDateValue(value) {
     const millis = Math.round((value - 25569) * 86400 * 1000);
     const parsed = new Date(millis);
     if (!isNaN(parsed.getTime())) {
-      return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+      return new Date(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate());
     }
   }
 

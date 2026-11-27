@@ -331,6 +331,7 @@ var MemoryService = class MemoryService {
     let expectedVersion = newData._expectedVersion;
 
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+      if (attempt > 0) this._sleepLockBackoff_(attempt - 1);
       let shardedLockOwned = false;
       let globalLockAcquired = false;
       const globalLock = LockService.getScriptLock();
@@ -340,7 +341,6 @@ var MemoryService = class MemoryService {
         shardedLockOwned = this._tryAcquireShardedLock(lockKey, this._getLockTuning_().shardedAcquireTimeoutMs);
         if (!shardedLockOwned) {
           console.warn(`🔒 Timeout lock memoria sharded (Tentativo ${attempt + 1})`);
-          this._sleepLockBackoff_(attempt);
           continue;
         }
 
@@ -424,8 +424,9 @@ var MemoryService = class MemoryService {
           cacheValueToStore = mergedData;
           console.log(`🧠 Memoria aggiornata per thread ${threadId} (v${mergedData.version}, Tentativo ${attempt + 1})`);
         } else {
+          const insertData = Object.assign({}, dataToUpdate);
           if (conversationStateUpdate) {
-            dataToUpdate.memorySummary = this._serializeMemorySummaryState(
+            insertData.memorySummary = this._serializeMemorySummaryState(
               '',
               Object.prototype.hasOwnProperty.call(dataToUpdate, 'memorySummary') ? dataToUpdate.memorySummary : null,
               conversationStateUpdate,
@@ -433,8 +434,7 @@ var MemoryService = class MemoryService {
             );
           }
 
-          // Nuova riga
-          const insertData = Object.assign({}, dataToUpdate);
+          // Completa i metadati della nuova riga.
           const archivedFlags = this._readSensitiveContextFlags_(normalizedThreadId);
           if (Object.prototype.hasOwnProperty.call(insertData, 'contextualFlags') || Object.keys(archivedFlags).length > 0) {
             insertData.contextualFlags = this._mergeContextualFlags_(
@@ -482,7 +482,6 @@ var MemoryService = class MemoryService {
           } else {
             console.warn(`🔒 Retry OCC thread ${normalizedThreadId} senza versione osservata: mantengo expectedVersion per evitare overwrite cieco`);
           }
-          this._sleepLockBackoff_(attempt);
           continue;
         } else {
           console.warn(`Aggiornamento memoria fallito (Tentativo ${attempt + 1}): ${error.message}`);
@@ -493,8 +492,6 @@ var MemoryService = class MemoryService {
           throw error;
         }
 
-        // Backoff
-        this._sleepLockBackoff_(attempt);
 
       } finally {
         if (globalLockAcquired) {
@@ -603,6 +600,7 @@ var MemoryService = class MemoryService {
     let lastAtomicError = null;
 
     for (let i = 0; i < MAX_RETRIES; i++) {
+      if (i > 0) this._sleepLockBackoff_(i - 1);
         const globalLock = LockService.getScriptLock();
         let globalLockAcquired = false;
         let lockAcquired = false;
@@ -621,9 +619,6 @@ var MemoryService = class MemoryService {
               this._lastUpdateMemoryAtomicFailure = failure;
               console.error(`❌ CRITICO: updateMemoryAtomic lock timeout per thread ${normalizedThreadId}: ${failure.message}`);
               return false;
-            }
-            if (i < MAX_RETRIES - 1) {
-              this._sleepLockBackoff_(i);
             }
             continue;
           }
@@ -712,15 +707,15 @@ var MemoryService = class MemoryService {
             cacheValueToStore = mergedData;
             console.log(`🧠 Memoria aggiornata atomicamente per thread ${threadId} (v${mergedData.version})`);
         } else {
+          const insertData = Object.assign({}, dataToUpdate);
           if (conversationStateUpdate) {
-            dataToUpdate.memorySummary = this._serializeMemorySummaryState(
+            insertData.memorySummary = this._serializeMemorySummaryState(
               '',
               Object.prototype.hasOwnProperty.call(dataToUpdate, 'memorySummary') ? dataToUpdate.memorySummary : null,
               conversationStateUpdate,
               null
             );
           }
-          const insertData = Object.assign({}, dataToUpdate);
           const archivedFlags = this._readSensitiveContextFlags_(normalizedThreadId);
           if (Object.prototype.hasOwnProperty.call(insertData, 'contextualFlags') || Object.keys(archivedFlags).length > 0) {
             insertData.contextualFlags = this._mergeContextualFlags_(
@@ -776,13 +771,9 @@ var MemoryService = class MemoryService {
               } else {
                 console.warn(`🔒 Retry OCC atomico thread ${normalizedThreadId} senza versione osservata: mantengo expectedVersion per evitare overwrite cieco`);
               }
-              this._sleepLockBackoff_(i);
               continue;
             }
             break;
-          }
-          if (i < MAX_RETRIES - 1) {
-            this._sleepLockBackoff_(i);
           }
         } finally {
           if (globalLockAcquired) {
@@ -1331,6 +1322,7 @@ var MemoryService = class MemoryService {
    * NON incrementa messageCount
    */
   addProvidedInfoTopics(threadId, topics) {
+    threadId = String(threadId || '').trim();
     if (!this._initialized || !threadId || !topics || topics.length === 0) {
       return;
     }
@@ -1338,6 +1330,7 @@ var MemoryService = class MemoryService {
     const lockKey = this._getShardedLockKey(threadId);
 
     for (let i = 0; i < 3; i++) {
+      if (i > 0) this._sleepLockBackoff_(i - 1);
       let lockAcquired = false;
       let globalLockAcquired = false;
       const globalLock = LockService.getScriptLock();
@@ -1346,7 +1339,6 @@ var MemoryService = class MemoryService {
         lockAcquired = this._tryAcquireShardedLock(lockKey, this._getLockTuning_().shardedAcquireTimeoutMs);
         if (!lockAcquired) {
           if (i < 2) {
-            this._sleepLockBackoff_(i);
             continue;
           }
           console.warn(`⚠️ Lock non acquisito dopo 3 tentativi in addProvidedInfoTopics per thread ${threadId}`);
@@ -1385,7 +1377,6 @@ var MemoryService = class MemoryService {
         return;
       } catch (e) {
         console.warn(`⚠️ addProvidedInfoTopics fallito (tentativo ${i + 1}): ${e.message}`);
-        this._sleepLockBackoff_(i);
       } finally {
         if (globalLockAcquired) {
           try { globalLock.releaseLock(); } catch (e) {}
@@ -1459,6 +1450,7 @@ var MemoryService = class MemoryService {
     const lockKey = this._getShardedLockKey(normalizedThreadId);
 
     for (let attempt = 0; attempt < maxRetries; attempt++) {
+      if (attempt > 0) this._sleepLockBackoff_(attempt - 1);
       let lockAcquired = false;
       let globalLockAcquired = false;
       const globalLock = LockService.getScriptLock();
@@ -1467,7 +1459,6 @@ var MemoryService = class MemoryService {
         lockAcquired = this._tryAcquireShardedLock(lockKey, lockTuning.shardedAcquireTimeoutMs);
         if (!lockAcquired) {
           console.warn(`🔒 updateReaction: lock sharded non acquisito (tentativo ${attempt + 1})`);
-          if (attempt < maxRetries - 1) this._sleepLockBackoff_(attempt);
           continue;
         }
 
@@ -1521,9 +1512,6 @@ var MemoryService = class MemoryService {
       } catch (e) {
         console.warn(`⚠️ updateReaction fallito (tentativo ${attempt + 1}): ${e.message}`);
         this._invalidateCache(`memory_${normalizedThreadId}`);
-        if (attempt < maxRetries - 1) {
-          this._sleepLockBackoff_(attempt);
-        }
       } finally {
         if (globalLockAcquired) {
           try { globalLock.releaseLock(); } catch (e) {}
@@ -1894,6 +1882,7 @@ var MemoryService = class MemoryService {
    * Aggiorna providedInfo senza incrementare messageCount.
    */
   _updateProvidedInfoWithoutIncrement(threadId, providedInfo) {
+    threadId = String(threadId || '').trim();
     if (!this._initialized || !threadId) return;
 
     const lockKey = this._getShardedLockKey(threadId);

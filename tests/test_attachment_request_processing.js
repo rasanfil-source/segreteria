@@ -70,6 +70,21 @@ assert(!promptOf(program).systemDirectives.some(text => text.includes('CERTIFICA
 
 // Un inventario non attendibile, incompleto o non interpretabile resta sconosciuto.
 const ctx = vm.createContext({console: {log(){},warn(){},error(){}}, CONFIG:{}});
+require('./helpers/load_thread_components')(ctx);
+const ocrContext = {
+  intent: 'attachment_request', categoryHintSource: 'sbattezzo',
+  responseDirective: 'Rispondi alla richiesta nel modulo.', detectedDocTypes: { sbattezzo: true }
+};
+const fallback = ctx.ThreadAttachments.interpretOcr({
+  _deriveAttachmentIntentContext_: () => ocrContext,
+  _hasCurrentOperationalRequest_: () => true
+}, { messageDetails: {}, attachmentAnalysis: { status: 'unknown' }, forceReceiptOnlyForSubmission: true });
+assert.equal(fallback.attachmentIntentContext.intent, ocrContext.intent);
+assert.equal(fallback.categoryHintSource, ocrContext.categoryHintSource);
+assert.equal(fallback.attachmentIntentContext.responseDirective, ocrContext.responseDirective);
+assert.equal(fallback.attachmentIntentContext.detectedDocTypes.sbattezzo, true);
+assert.equal(fallback.attachmentIntentContext.hasQuestions, true);
+assert.equal(fallback.forceReceiptOnlyForSubmission, false);
 for (const file of ['gas_email_processor.js', 'gas_prompt_engine.js']) vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), ctx);
 const p = Object.create(ctx.EmailProcessor.prototype);
 let raw = analysis(), calls = 0;

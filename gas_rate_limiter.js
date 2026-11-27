@@ -102,7 +102,7 @@ var GeminiRateLimiter = class GeminiRateLimiter {
     this._recoverFromWAL(options.alreadyLocked || false);
 
     // Inizializza contatori se non esistono
-    this._initializeCounters();
+    this._initializeCounters(options.alreadyLocked === true);
 
     // ================================================================
     // CONFIGURAZIONE THROTTLING
@@ -205,13 +205,12 @@ var GeminiRateLimiter = class GeminiRateLimiter {
     return isLiteTask ? 'gemini-3.5-flash-lite' : 'gemini-3.8-flash';
   }
 
-  _initializeCounters() {
-    // Usa ScriptLock per sincronizzare il reset tra esecuzioni parallele
-    const lock = LockService.getScriptLock();
-    let lockAcquired = false;
+  _initializeCounters(alreadyLocked = false) {
+    const lock = alreadyLocked ? null : LockService.getScriptLock();
+    let lockAcquired = alreadyLocked;
     try {
       // Tentativo di acquisizione lock con retry (backoff breve)
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; !lockAcquired && i < 3; i++) {
         if (lock.tryLock(2000)) {
           lockAcquired = true;
           break;
@@ -243,7 +242,7 @@ var GeminiRateLimiter = class GeminiRateLimiter {
     } catch (e) {
       console.error(`❌ Errore durante lock inizializzazione quota: ${e.message}`);
     } finally {
-      if (lockAcquired) {
+      if (lockAcquired && lock) {
         try {
           lock.releaseLock();
         } catch (e) {
@@ -351,11 +350,7 @@ var GeminiRateLimiter = class GeminiRateLimiter {
 
   selectModel(taskType, options, alreadyLocked = false) {
     options = options || {};
-    const forceModel = options.forceModel || null;
-    const excludedModelKeys = options.excludeModelKeys instanceof Set
-      ? options.excludeModelKeys
-      : new Set(Array.isArray(options.excludeModelKeys) ? options.excludeModelKeys : []);
-    const estimatedTokens = options.estimatedTokens || 1000;
+
 
     if (alreadyLocked) {
       this._recoverFromWAL(true);
@@ -366,11 +361,7 @@ var GeminiRateLimiter = class GeminiRateLimiter {
     const lockResult = this._withRateLimitLock_(function () {
       this._recoverFromWAL(true);
       this._refreshCache();
-      return this._selectModelUnlocked(taskType, {
-        forceModel: forceModel,
-        estimatedTokens: estimatedTokens,
-        excludeModelKeys: excludedModelKeys
-      });
+      return this._selectModelUnlocked(taskType, options);
     }.bind(this), {
       timeoutReason: 'rate_limiter_lock_timeout',
       lockDescription: 'selezione modello'
@@ -812,7 +803,11 @@ var GeminiRateLimiter = class GeminiRateLimiter {
             if (this.models[key].name === model.name) excludedModelKeys.add(key);
           }
           const chain = this.strategies[taskType] || this.strategies.fallback || [];
-          if (!forceModel && chain.some(key => this.models[key] && !excludedModelKeys.has(key))) {
+          if (!forceModel && chain.some(key => {
+            if (!this.models[key] || excludedModelKeys.has(key)) return false;
+            const backup = this._modelUsesBackupKey_(key, this.models[key]);
+            return backup ? allowBackupKey : !requireBackupKey;
+          })) {
             maxRetries++;
             console.warn(`Modello ${model.name} non disponibile: passo al successivo configurato.`);
             continue;
@@ -822,6 +817,17 @@ var GeminiRateLimiter = class GeminiRateLimiter {
 
         // Se fallisce la chiave primaria, escludiamo soltanto quel modelKey e
         // lasciamo che il tentativo successivo selezioni il corrispondente backup.
+        if (error.code === 'MODEL_QUOTA_EXCEEDED' && !forceModel) {
+          excludedModelKeys.add(modelKey);
+          const hasCandidate = this._getCandidateModels(taskType).some(key => {
+            if (excludedModelKeys.has(key) || !this.models[key]) return false;
+            const backup = this._modelUsesBackupKey_(key, this.models[key]);
+            return backup ? allowBackupKey : !requireBackupKey;
+          });
+          if (!hasCandidate) throw error;
+          maxRetries++;
+          continue;
+        }
         if (errorMsg.indexOf('PRIMARY_QUOTA_EXHAUSTED') !== -1) {
           excludedModelKeys.add(modelKey);
           console.warn(`↪️ ModelKey primario non utilizzabile (${modelKey}); provo un candidato di riserva.`);
@@ -1749,11 +1755,13 @@ var GeminiRateLimiter = class GeminiRateLimiter {
       groundingGoogleSearch: null
     };
 
+    const pacificDay = this._getPacificDate();
     for (const modelKey of Object.keys(this.models)) {
       const model = this.models[modelKey];
-      // Ottimizzazione: leggiamo solo le chiavi specifiche invece di allProps.getProperties()
-      const rpdUsed = parseInt(this.props.getProperty('rpd_' + modelKey) || '0', 10) || 0;
-      const tokensUsed = parseInt(this.props.getProperty('tokens_' + modelKey) || '0', 10) || 0;
+      const storedDay = this.props.getProperty('rpd_date_' + modelKey) || this.props.getProperty('rate_limit_date');
+      const currentDay = storedDay === pacificDay;
+      const rpdUsed = currentDay ? Number(this.props.getProperty('rpd_' + modelKey)) || 0 : 0;
+      const tokensUsed = currentDay ? Number(this.props.getProperty('tokens_' + modelKey)) || 0 : 0;
       const rpmUsed = this._getRequestsInWindow('rpm', modelKey);
       const tpmUsed = this._getTokensInWindow('tpm', modelKey);
 

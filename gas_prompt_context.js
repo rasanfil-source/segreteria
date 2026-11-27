@@ -30,6 +30,7 @@ var PromptContext = class PromptContext {
         if (currentSignals.some(signal => signal.kind === 'critical')) this.crisisSignal.critical = true;
         if (this.crisisSignal.critical || currentSignals.some(signal => signal.kind === 'crisis')) this.crisisSignal.strong = true;
         this.concerns = this._computeConcerns();
+        this.responseMode = this._computeResponseMode();
         this.profile = this._computeProfile();
         this.meta = this._buildMeta();
     }
@@ -579,7 +580,7 @@ var PromptContext = class PromptContext {
         const isFormal = !!(
             requestType &&
             (requestType.type === 'formal' || requestType.formalScore > 0.6)
-        ) || category === 'formal' || category === 'sbattezzo';
+        ) || category === 'formal' || this.responseMode === 'sensitive_canonical';
         const isDoctrinal = !!(requestType && (requestType.type === 'doctrinal' || requestType.doctrineScore > 0.6));
 
         if (c.discernment_risk || c.emotional_sensitivity || c.longitudinal_sensitivity || isFormal || isDoctrinal) {
@@ -645,7 +646,7 @@ var PromptContext = class PromptContext {
         const requestType = this.input.requestType || {};
         const type = String(requestType.type || '').toLowerCase();
         const category = String(this.input.classification?.category || '').toLowerCase();
-        const isFormal = type === 'formal' || requestType.formalScore > 0.6 || category === 'formal' || category === 'sbattezzo';
+        const isFormal = type === 'formal' || requestType.formalScore > 0.6 || category === 'formal' || this.responseMode === 'sensitive_canonical';
 
         if (this.crisisSignal.strong) {
             return 'pastoral_crisis';
@@ -699,7 +700,7 @@ var PromptContext = class PromptContext {
             category === 'formal'
         );
         const isSbattezzo = Boolean(
-            requestType.isSbattezzo === true ||
+            this.input?.canonicalAttachmentRequest === true || requestType.isSbattezzo === true ||
             requestTypeName === 'sbattezzo' ||
             subIntents.possible_sbattezzo_indirect === true ||
             category === 'sbattezzo' ||
@@ -1016,7 +1017,7 @@ var PromptContext = class PromptContext {
             .map(([k]) => k);
         const responseRegister = this._computeResponseRegister();
         const salutationMode = this._computeEffectiveSalutationMode(responseRegister);
-        const responseMode = this._computeResponseMode();
+        const responseMode = this.responseMode;
         const operationalConstraints = this._computeOperationalConstraints(responseMode);
         const continuityPolicy = this._computeContinuityPolicy(responseMode);
         const concernSynthesis = this._buildConcernSynthesis(responseRegister, responseMode, operationalConstraints);

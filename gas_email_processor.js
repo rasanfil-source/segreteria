@@ -1109,6 +1109,7 @@ var EmailProcessor = class EmailProcessor {
   /** Dipendenze specifiche di ThreadContext, risolte a ogni chiamata per rispettare le personalizzazioni. */
   _threadContextServices_() {
     return {
+      promptEngine: this.promptEngine,
       config: this.config,
       gmailService: this.gmailService,
       _isTerritoryRequest: this._isTerritoryRequest.bind(this),
@@ -1147,6 +1148,7 @@ var EmailProcessor = class EmailProcessor {
   /** Dipendenze specifiche di ThreadAttachments, risolte a ogni chiamata per rispettare le personalizzazioni. */
   _threadAttachmentsServices_() {
     return {
+      _hasCurrentOperationalRequest_: this._hasCurrentOperationalRequest_.bind(this),
       _classifyError: this._classifyError.bind(this),
       _hasPastAttachmentReference_: this._hasPastAttachmentReference_.bind(this),
       _isNearDeadline: this._isNearDeadline.bind(this),
@@ -4403,6 +4405,7 @@ var EmailProcessor = class EmailProcessor {
       : {};
 
     let hasHallucination = (
+      (Array.isArray(hallucinations.urls) && hallucinations.urls.length > 0) ||
       (Array.isArray(hallucinations.emails) && hallucinations.emails.length > 0) ||
       (Array.isArray(hallucinations.phones) && hallucinations.phones.length > 0) ||
       (Array.isArray(hallucinations.times) && hallucinations.times.length > 0) ||
@@ -4467,7 +4470,8 @@ var EmailProcessor = class EmailProcessor {
     const temporalErrors = (details.temporalConsistency && Array.isArray(details.temporalConsistency.errors))
       ? details.temporalConsistency.errors
       : [];
-    const hasTemporal = temporalErrors.length > 0 || errorText.some(e => e.includes('incoerenza temporale'));
+    const hasTemporal = temporalErrors.length > 0 || (details.sacramentalDeadline?.errors || []).length > 0 ||
+      errorText.some(e => e.includes('incoerenza temporale'));
     const papalErrors = (details.currentPopeReference && Array.isArray(details.currentPopeReference.errors))
       ? details.currentPopeReference.errors
       : [];

@@ -61,7 +61,7 @@ var Classifier = class Classifier {
       'quotation': [
         'preventivo', 'offerta', 'quotazione', 'proposta commerciale',
         'prezzo', 'tariffa', 'costo', 'listino', 'budget',
-        'orçamento', 'cotação', 'proposta', 'preço', 'presupuesto',
+        'orçamento', 'cotação', 'proposta comercial', 'preço', 'presupuesto',
         'quote', 'quotation', 'pricing', 'offer', 'estimate', 'price list'
       ],
       'sbattezzo': [
@@ -107,7 +107,7 @@ var Classifier = class Classifier {
     const safeSubject = typeof subject === 'string' ? subject : '';
     let safeBody = typeof body === 'string' ? body : '';
 
-    const replySubjectPattern = /^(?:re|rif|r|ris|risp|aw|sv)(?:\s*:|\s+[-–—]\s+)/i;
+    const replySubjectPattern = /^(?:re|rif|r|ris|risp|aw|sv|fw|fwd|tr|i|wg|inc)(?:\s*:|\s+[-–—]\s+)/i;
     // Supporto firma alternativa: il 3° parametro può essere senderEmail anziché booleano.
     if (typeof isReply === 'string' && senderEmail === null) {
       senderEmail = isReply;
@@ -700,7 +700,7 @@ var Classifier = class Classifier {
     const clauses = normalizedText.split(/[.!?;\n]+|(?<![\p{L}\p{N}_])(?:ma|pero|but)(?![\p{L}\p{N}_])/iu);
     return clauses.find((clause, index) => {
       if (this._isNonAssertedSensitiveEvidence_(clause, 'bereavement')) return false;
-      const hasAccentedFather = /\bpapà\b/i.test(rawClauses[index] || '');
+      const hasAccentedFather = /\bpapà(?![\p{L}\p{N}_])/iu.test(rawClauses[index] || '');
       const personal = /\b(?:mi[oaie]|nostr[oaie])\s+(?:car[oa]\s+)?(?:marito|moglie|padr[ei]|madr[ei]|mamma|papa|nonn[oa]|figli[oa]|fratello|sorella|zi[oa]|cugin[oa]|amic[oa]|compagn[oa]|fidanzat[oa]|suocer[oa]|cognat[oa]|nipot[ei]|coniuge|familiare|parente)\b|\b(?:my|our)\s+(?:husband|wife|father|mother|mum|dad|son|daughter|brother|sister|grandmother|grandfather|friend|partner|relative)\b/.test(clause);
       const implicitCloseRelative = /\b(?:la\s+(?:mamma|madre|nonna|suocera|cognata|nipote)|il\s+(?:papa|padre|nonno|suocero|cognato|nipote|coniuge)|mamma|papa)\b/.test(clause);
       const namedPope = /\bpapa\s+(?:francesco|leone|benedetto|giovanni|paolo|pietro)\b/.test(clause);

@@ -40,8 +40,8 @@ var ThreadAttachments = {
         try {
           // Controlla le dimensioni di ogni sorgente anche quando è già presente un allegato.
           // Il budget dei file include il controllo dei messaggi successivi di dimensioni eccessive.
+          inventoryComplete = attachmentSourceMessages.includes(candidate);
           hasAttachments = attachmentSourceMessages.reduce((found, message) => {
-            if (found && message !== candidate) return true;
             const sizeEstimate = deps._getMessageSizeEstimateForAttachmentDownload_(message, threadLogger);
             if (Number.isFinite(sizeEstimate) && sizeEstimate > maxAttachmentMessageBytes) {
               inventoryComplete = false;
@@ -58,10 +58,10 @@ var ThreadAttachments = {
               console.warn(`   📎 Allegati saltati per ${messageId}: messaggio troppo grande (${sizeEstimate}/${maxAttachmentMessageBytes} byte)`);
               return found;
             }
+            if (found && message !== candidate) return true;
             const attachments = (typeof filterDocumentAttachments_ === 'function' ? filterDocumentAttachments_ : value => value)(message.getAttachments({ includeInlineImages: true, includeAttachments: true }) || []);
             if (message === candidate) {
               receivedAttachments.push(...attachments.map(file => ({ name: file.getName() })));
-              inventoryComplete = true;
             }
             return found || attachments.length > 0;
           }, false);
@@ -244,6 +244,7 @@ var ThreadAttachments = {
         const msgData = deps.gmailService.getProcessableAttachments(attachmentSourceMessages[i], {
           maxFiles: remainingFiles,
           maxTotalChars: safeMaxChars,
+          ...(maxTextChars > 0 && safeMaxChars === 0 ? { textBudgetExhausted: true } : {}),
           shouldContinue: () => !deps._isNearDeadline(deps.config.maxExecutionTimeMs)
         });
         if (Array.isArray(msgData.blobs)) attachmentData.blobs.push(...msgData.blobs);
@@ -311,9 +312,12 @@ var ThreadAttachments = {
     );
     attachmentIntentContext = postOcrAttachmentIntentContext || preQuickAttachmentIntentContext;
 
-    if (attachmentAnalysis) {
-      const reliable = attachmentAnalysis.status === 'analyzed' && attachmentAnalysis.confidence >= 0.75;
-      const docs = reliable ? attachmentAnalysis.documents : [];
+    const reliable = attachmentAnalysis?.status === 'analyzed' && attachmentAnalysis.confidence >= 0.75;
+    const hasBodyQuestions = Boolean(attachmentIntentContext?.hasQuestions) ||
+      (typeof deps._hasCurrentOperationalRequest_ === 'function' &&
+        deps._hasCurrentOperationalRequest_(messageDetails.body, messageDetails.subject));
+    if (reliable) {
+      const docs = attachmentAnalysis.documents || [];
       const readableAttachmentText = typeof deps._documentEvidenceText_ === 'function'
         ? deps._documentEvidenceText_(textFromAttachments)
         : String(textFromAttachments || '')
@@ -332,30 +336,30 @@ var ThreadAttachments = {
         })
         : [];
       const hasGroundedAttachmentRequest = groundedAttachmentRequests.length > 0;
-      if (reliable && attachmentOpenRequests.length && !hasGroundedAttachmentRequest) {
+      if (attachmentOpenRequests.length && !hasGroundedAttachmentRequest) {
         console.log('   📎 Richieste degli allegati ignorate: nessuna evidenza testuale leggibile da riscontrare.');
       }
       // I file storici sono contesto, non nuove istanze da riaprire.
       const requests = usedLookbackAttachments ? [] : docs.filter(doc => doc.role === 'request');
       const hasDocumentRequest = requests.length > 0;
-      const hasBodyQuestions = Boolean(attachmentIntentContext && attachmentIntentContext.hasQuestions);
-      const hasActionPurpose = reliable && !usedLookbackAttachments && (hasDocumentRequest || hasBodyQuestions) &&
+      const hasActionPurpose = !usedLookbackAttachments && (hasDocumentRequest || hasBodyQuestions) &&
         ['information_request', 'operational_request', 'mixed'].includes(attachmentAnalysis.requestPurpose);
-      const pureDelivery = reliable && attachmentAnalysis.consistent === true && !attachmentAnalysis.partial && !usedLookbackAttachments &&
+      const pureDelivery = attachmentAnalysis.consistent === true && !attachmentAnalysis.partial && !usedLookbackAttachments &&
         docs.length > 0 && docs.every(doc => ['delivery', 'supporting'].includes(doc.role)) &&
         ['status_update', 'acknowledgment'].includes(attachmentAnalysis.requestPurpose);
       attachmentIntentContext = {
         intent: hasDocumentRequest ? 'attachment_request' : pureDelivery ? 'document_submission' : 'attachment_context',
-        phase: 'document_analysis', confidence: reliable ? attachmentAnalysis.confidence : 0,
+        phase: 'document_analysis', confidence: attachmentAnalysis.confidence,
         hasQuestions: hasBodyQuestions || hasDocumentRequest || hasActionPurpose,
         requestPurpose: hasActionPurpose ? attachmentAnalysis.requestPurpose : null,
         requestSummary: requests.map(doc => doc.request).join(' ').slice(0, 400),
-        requestCoverage: reliable && !usedLookbackAttachments && hasDocumentRequest
+        requestCoverage: !usedLookbackAttachments && hasDocumentRequest
           ? Object.assign({}, attachmentCoverage, { openRequests: groundedAttachmentRequests }) : null,
         responseDirective: '',
         categoryHintSource: (hasDocumentRequest || hasActionPurpose) && attachmentAnalysis.category !== 'unknown'
           ? attachmentAnalysis.category : null,
-        analysisStatus: reliable ? 'analyzed' : 'unknown', pureDelivery
+        detectedDocTypes: postOcrAttachmentIntentContext?.detectedDocTypes,
+        analysisStatus: 'analyzed', pureDelivery
       };
       forceReceiptOnlyForSubmission = pureDelivery && !hasBodyQuestions;
       // Nomi dei file e metadati non determinano più il routing post-lettura.
@@ -365,6 +369,12 @@ var ThreadAttachments = {
     }
 
     // Se post-OCR cambia la categoria (es. rilevato modulo sbattezzo), aggiorniamo il routing
+    if (attachmentAnalysis && !reliable) {
+      attachmentIntentContext = Object.assign({}, attachmentIntentContext, {
+        hasQuestions: Boolean(hasBodyQuestions), analysisStatus: 'unknown', pureDelivery: false
+      });
+      forceReceiptOnlyForSubmission = false;
+    }
     if (attachmentIntentContext && attachmentIntentContext.categoryHintSource) {
       console.log(`   📎 Routing categoria aggiornato post-OCR: ${attachmentIntentContext.categoryHintSource}`);
       categoryHintSource = attachmentIntentContext.categoryHintSource;

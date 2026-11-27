@@ -156,7 +156,9 @@ console.log('--- Test classifyError: testo vuoto Gemini è retryable ---');
   const classified = classifyError(emptyErr);
 
   assert(classified.retryable === true, 'errore testo vuoto marcato transient deve essere retryable');
-  assert(classified.type === ErrorTypes.NETWORK, 'errore transient deve essere classificato come NETWORK');
+  assert(classified.type === ErrorTypes.TIMEOUT, 'il testo vuoto conserva la classificazione specifica');
+  assert(classifyError(Object.assign(new Error('HTTP 429'), {isTransient:true})).type === ErrorTypes.QUOTA_EXCEEDED,
+    'il flag transitorio conserva la quota HTTP');
 }
 
 console.log('--- Test getAdaptiveGreeting: non espone placeholder tecnici come nome ---');

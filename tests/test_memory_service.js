@@ -450,6 +450,42 @@ console.log('--- Test MemoryService contextualFlags: parsing, merge e scrittura 
   assert(writtenValues[9] === JSON.stringify({ remote_user: true }), 'contextualFlags deve essere serializzato nella decima colonna');
 }
 
+for (const method of ['updateMemory', 'updateMemoryAtomic']) {
+  const previousLockService = global.LockService;
+  let globalHeld = false;
+  let shardHeld = false;
+  const writes = [];
+  const waits = [];
+  global.LockService = { getScriptLock: () => ({
+    waitLock() { globalHeld = true; }, releaseLock() { globalHeld = false; }
+  }) };
+  try {
+    const memory = Object.assign(Object.create(MemoryService.prototype), {
+      _initialized: true,
+      _getLockTuning_: () => ({ maxRetries: 2, shardedAcquireTimeoutMs: 1 }),
+      _getShardedLockKey: () => 'thread',
+      _tryAcquireShardedLock() { shardHeld = true; return true; },
+      _releaseShardedLock() { shardHeld = false; },
+      _sleepLockBackoff_() { waits.push(globalHeld || shardHeld); },
+      _findRowByThreadId: () => null,
+      _readSensitiveContextFlags_: () => ({}),
+      _persistSensitiveContextFlags_() {}, _invalidateCache() {}, _writeThroughMemoryCache_() {},
+      _withSheetWriteLock: write => write(),
+      _appendRow(data) {
+        writes.push(JSON.parse(data.memorySummary));
+        if (writes.length === 1) throw new Error('Scrittura temporaneamente indisponibile');
+      }
+    });
+    assert(memory[method]('thread', { memorySummary: 'Riepilogo', conversationStateUpdate: {} }),
+      method + ': il secondo inserimento deve riuscire');
+    assert(writes.length === 2 && writes.every(row => row.legacySummaryText === 'Riepilogo'),
+      method + ': il riepilogo deve conservare il testo originale');
+    assert(waits.length === 1 && waits[0] === false, method + ': attesa tra tentativi con entrambi i lock liberi');
+  } finally {
+    global.LockService = previousLockService;
+  }
+}
+
 console.log('--- Test MemoryService updateMemory: VERSION_MISMATCH ritenta con memoria fresca ---');
 {
   const originalLockService = global.LockService;
