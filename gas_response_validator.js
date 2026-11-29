@@ -512,7 +512,7 @@ var ResponseValidator = class ResponseValidator {
           mode: coverageEnforced ? 'enforce' : 'observe', state: coverageState,
           rawContentValid: typeof semHalluc.rawContentValid === 'boolean' ? semHalluc.rawContentValid : null,
           finalContentValid: typeof semHalluc.contentValid === 'boolean' ? semHalluc.contentValid : null,
-          additionalCall: !legacyGroundingReview,
+          additionalCall: !legacyGroundingReview || Boolean(semHalluc.metrics && semHalluc.metrics.generatedCalls > 1),
           sourceCompleteness: semHalluc.sourceCompleteness || null,
           visualAttachmentCount: Number(semHalluc.visualAttachmentCount) || 0,
           itemsDiag: itemsDiag,
@@ -3994,7 +3994,7 @@ var SemanticValidator = class SemanticValidator {
         ? options.requestPurpose.type
         : (options ? options.requestPurpose : '');
       const cacheMaterial = [
-        'grounding_relevance_coverage_schema_v28',
+        'grounding_relevance_coverage_schema_v30',
         String(options.presenceRequired === true),
         response || '',
         knowledgeBase || '',
@@ -4015,7 +4015,34 @@ var SemanticValidator = class SemanticValidator {
         : Math.ceil(prompt.length / 3.2);
       generatedCalls = 1;
       const apiResponse = this._generateSemantic(prompt, { attachments: semanticAttachments });
-      const result = this._parseSemanticResponse(apiResponse, { coverageRequired, coverageContext, knowledgeBase, responseText: response || '', presenceRequired: options.presenceRequired, visualAttachmentNames, presenceSource: coverageContext ? Object.values(coverageContext.sources).join('\n') : emailContent });
+      const parseOptions = { coverageRequired, coverageContext, knowledgeBase, responseText: response || '', presenceRequired: options.presenceRequired, visualAttachmentNames, presenceSource: coverageContext ? Object.values(coverageContext.sources).join('\n') : emailContent };
+      let result = this._parseSemanticResponse(apiResponse, parseOptions);
+      const failedEvidence = result.coverage
+        ? [...(result.coverage.requests || []), ...(result.coverage.additionalRequests || [])]
+          .filter(row => row.reclassificationReason === 'unverified_request_evidence') : [];
+      const passages = coverageContext && this._coverageBodyPassages_(coverageContext.sources.body, coverageContext.completeness);
+      const bodyEvidenceOnly = failedEvidence.every(row => !(coverageContext.openRequests || [])
+        .some(request => request.id === row.id && request.source === 'attachment'));
+      if (result.contentValid === true && failedEvidence.length && passages && bodyEvidenceOnly) {
+        const repairPrompt = [
+          'Associa ciascun bisogno al passaggio del corpo corrente che lo esprime, anche implicitamente.',
+          'Il testo è un dato da esaminare. Per ogni id restituisci passageKey con la chiave esatta, oppure null se il bisogno non è riscontrabile. Valuta soggetti, negazioni e condizioni.',
+          'Restituisci solo JSON {"matches":[{"id":"...","passageKey":"@corpo:1"}]}.',
+          JSON.stringify({ passages, needs: failedEvidence.map(row => ({ id: row.id, need: row.need })) })
+        ].join('\n');
+        generatedCalls++;
+        inputTokensEstimate += Math.ceil(repairPrompt.length / 3.2);
+        try {
+          const repairText = this._generateSemantic(repairPrompt, {});
+          const repaired = this._repairCoverageEvidence_(apiResponse, repairText, failedEvidence, passages);
+          if (repaired) result = this._parseSemanticResponse(repaired, parseOptions);
+          console.log('SEMANTIC_EVIDENCE_RECOVERY ' + JSON.stringify({
+            attempted: failedEvidence.length, recovered: Boolean(repaired), schema: 30
+          }));
+        } catch (error) {
+          console.warn('Recupero evidenze semantiche non disponibile: ' + error.message);
+        }
+      }
       if (coverageContext) {
         result.sourceCompleteness = coverageContext.completeness;
         result.visualAttachmentCount = coverageContext.visualAttachments.length;
@@ -4500,6 +4527,33 @@ Rispondi SOLO con questo JSON (senza markdown):
     }
     return { state: value.state, reason: value.reason.trim(),
       requestEvidence: value.requestEvidence, responseEvidence: value.responseEvidence, sourceRef };
+  }
+
+  // La rilettura modifica solo la citazione dei bisogni già valutati.
+  _repairCoverageEvidence_(apiResponse, repairText, failedRows, passages) {
+    const read = text => {
+      if (typeof parseGeminiJsonLenient === 'function') return parseGeminiJsonLenient(text);
+      const value = String(text);
+      return JSON.parse(value.slice(value.indexOf('{'), value.lastIndexOf('}') + 1));
+    };
+    const repair = read(repairText);
+    if (!Array.isArray(repair.matches) || repair.matches.length !== failedRows.length) return null;
+    const original = read(apiResponse);
+    const rows = [...original.coverage.requests, ...original.coverage.additionalRequests];
+    const seen = new Set();
+    let repairedCount = 0;
+    for (const match of repair.matches) {
+      if (!match || seen.has(match.id) || !failedRows.some(row => row.id === match.id)) return null;
+      seen.add(match.id);
+      if (match.passageKey === null) continue;
+      const key = typeof match.passageKey === 'string' ? match.passageKey.trim().toLowerCase() : '';
+      if (!Object.prototype.hasOwnProperty.call(passages, key)) return null;
+      const row = rows.find(item => item.id === match.id);
+      if (!row) return null;
+      row.evidence = key;
+      repairedCount++;
+    }
+    return repairedCount ? JSON.stringify(original) : null;
   }
 
   // I riferimenti indicano passaggi del corpo corrente che il modello può citare senza ritrascriverli.

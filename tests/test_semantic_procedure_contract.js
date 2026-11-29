@@ -61,7 +61,64 @@ for (const [quote, verified] of [["partire da Sant'Eugenio", true], ["arrivare a
     checked++;
   }
 }
+// Il recupero usa una rilettura mirata e mantiene la revisione per riferimenti assenti.
+for (const [passageKey, expectedState] of [[' @CORPO:1 ', 'complete'], [null, 'undeterminable'], ['@corpo:99', 'undeterminable']]) {
+  const env = setup();
+  let calls = 0;
+  env.s._generateSemantic = prompt => {
+    calls++;
+    if (calls === 1) return JSON.stringify(payload({}, { evidence: 'Desidero riservare una seduta' }));
+    assert.ok(prompt.includes(body));
+    assert.ok(!prompt.includes(kb));
+    return JSON.stringify({ matches: [{ id: request.id, passageKey }] });
+  };
+  const extracted = { ...request, evidence: 'Desidero riservare una seduta' };
+  const result = env.s.validateHallucinations(response, kb, { score: 1, errors: [] }, body, {
+    coverageRequired: true, requestCoverage: { openRequests: [extracted] }, groundingParts: { body }
+  });
+  assert.equal(result.coverageState, expectedState);
+  assert.equal(result.metrics.generatedCalls, 2);
+  assert.equal(calls, 2);
+  checked++;
+}
 // Stati e verdetti discordanti attraversano la stessa chiamata, anche con punteggio deterministico pieno.
+// Una domanda aggiuntiva si recupera anche con foto presente, conservando le altre incerte.
+{
+  const env = setup();
+  const value = payload({}, { evidence: 'parafrasi della prima domanda' });
+  value.coverage.additionalRequests = [{ ...value.coverage.requests[0], id: 'r2', need: 'orario', evidence: 'parafrasi dell’orario' }];
+  let calls = 0;
+  env.s._generateSemantic = (prompt, options) => {
+    calls++;
+    if (calls === 1) {
+      assert.equal(options.attachments.length, 1);
+      return JSON.stringify(value);
+    }
+    assert.equal(options.attachments, undefined);
+    return 'Ecco il risultato: ' + JSON.stringify({ matches: [
+      { id: 'r1', passageKey: null }, { id: 'r2', passageKey: '@corpo:2' }
+    ] });
+  };
+  const result = env.s.validateHallucinations(response, kb, { score: 1, errors: [] }, body, {
+    coverageRequired: true,
+    attachments: [{ getName: () => 'foto.jpg' }],
+    requestCoverage: { openRequests: [{ ...request, evidence: 'parafrasi della prima domanda' }] },
+    groundingParts: { body: body + '. Quando?' }
+  });
+  assert.equal(calls, 2);
+  assert.equal(result.coverageState, 'undeterminable');
+  assert.equal(result.coverage.requests[0].status, 'undeterminable');
+  assert.equal(result.coverage.additionalRequests[0].status, 'addressed');
+  assert.equal(result.coverage.additionalRequests[0].evidence, 'Quando?');
+  const passages = { '@corpo:1': body };
+  const failed = [{ id: 'r1' }, { id: 'r2' }];
+  for (const matches of [
+    [{ id: 'r1', passageKey: '@corpo:1' }, { id: 'r2', passageKey: '@corpo:99' }],
+    [{ id: 'r1', passageKey: '@corpo:1' }, { id: 'r1', passageKey: null }],
+    [{ id: 'r1', passageKey: null }, { id: 'r2', passageKey: null }]
+  ]) assert.equal(env.s._repairCoverageEvidence_(JSON.stringify(value), JSON.stringify({ matches }), failed, passages), null);
+  checked++;
+}
 for (const procedureStatus of ['supported', 'unsupported', 'uncertain', 'not_applicable']) {
   for (const contentValid of [true, false]) for (const isValid of [true, false]) {
     const env = setup();
@@ -229,4 +286,4 @@ for (const [procedureStatus, status, originalEvidence, expectedStatus, expectedC
   for (const secret of ['id-riservato', 'testo-riservato', 'citazione-riservata']) assert(!result.includes(secret));
   checked++;
 }
-console.log(`Contratto procedurale semantico: ${checked} prove superate; un solo controllo del modello per risposta.`);
+console.log(`Contratto procedurale semantico: ${checked} prove superate; recupero mirato delle evidenze verificato.`);
