@@ -41,16 +41,23 @@ for (const [quote, verified] of [["partire da Sant'Eugenio", true], ["arrivare a
 {
   const message = 'è a titolo gratuito e ,se si, comporta una Prenotazione preventiva!';
   const need = 'sapere se il film è gratuito e richiede prenotazione';
+  assert.equal(setup().s._coverageBodyPassages_(' \r\n\t '), null);
   for (const [quote, expected] of [
     ['è a titolo gratuito e, se si, comporta una Prenotazione preventiva!', true],
+    ['@corpo:1', true],
+    [' @CORPO:1 ', true],
+    ['@corpo:2', false],
     ['il biglietto è omaggio e il posto va riservato', false]
   ]) {
     const env = setup();
     const extracted = { ...request, need, evidence: 'Ingresso gratuito e prenotazione?' };
     env.context = env.s._prepareCoverageContext_(message, { requestCoverage: { openRequests: [extracted] } });
     const source = 'Ingresso libero e gratuito senza riserva di posto';
+    const prompt = env.s._buildHallucinationPrompt(response, source, message, '', null, env.context);
+    assert.ok(prompt.includes(JSON.stringify({ '@corpo:1': message })));
     const result = parse(env, payload({}, { need, evidence: quote, sourceRef: source }), source);
     assert.equal(result.coverage.requests[0].status, expected ? 'addressed' : 'undeterminable');
+    if (quote.trim().toLowerCase() === '@corpo:1') assert.equal(result.coverage.requests[0].evidence, message);
     checked++;
   }
 }

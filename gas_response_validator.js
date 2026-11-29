@@ -3994,7 +3994,7 @@ var SemanticValidator = class SemanticValidator {
         ? options.requestPurpose.type
         : (options ? options.requestPurpose : '');
       const cacheMaterial = [
-        'grounding_relevance_coverage_schema_v27',
+        'grounding_relevance_coverage_schema_v28',
         String(options.presenceRequired === true),
         response || '',
         knowledgeBase || '',
@@ -4151,7 +4151,9 @@ var SemanticValidator = class SemanticValidator {
     const kbTruncated = kbLimit ? bounded(knowledgeBase, kbLimit) : knowledgeBase;
     // Budget indipendenti: un corpo lungo non deve eliminare lo storico.
     // Mantiene il formato testuale per i chiamanti che non specificano le singole parti.
-    const emailTruncated = coverageContext ? JSON.stringify(coverageContext.sources) : groundingParts && typeof groundingParts === 'object'
+    const emailTruncated = coverageContext ? JSON.stringify({ ...coverageContext.sources,
+      body: this._coverageBodyPassages_(coverageContext.sources.body, coverageContext.completeness)
+        || coverageContext.sources.body }) : groundingParts && typeof groundingParts === 'object'
       ? [
         `OGGETTO DEL MESSAGGIO CORRENTE:\n${bounded(groundingParts.subject, 1000)}`,
         `CORPO DEL MESSAGGIO CORRENTE:\n${bounded(groundingParts.body, 2000)}`,
@@ -4194,7 +4196,7 @@ ${presenceRequired ? `PRESENZA FISICA: valuta la compatibilità dello spostament
 
 COMPITO B — PERTINENZA CONTESTUALE${coverageContext ? ' E C — COPERTURA' : ''}:
 Valuta insieme oggetto, corpo e storico: conserva chiarimenti di ambiguità e passi KB utili all'obiettivo, anche non chiesti esplicitamente. Considera risolto un passo solo con evidenza. In irrelevantDetails cita text e reason per divagazioni o ripetizioni che ostacolano la risposta; la sola superfluità stilistica è compatibile con una risposta valida.
-${coverageContext ? `Riporta ogni openRequest con lo stesso id e need in requests, anche se omessa o condizionale. Per una conditional, not_applicable vale solo se appliesWhen è falsa; quando è falsa assegna not_applicable anche se la risposta non ripete il ripiego, e non segnalarlo come missing. Se appliesWhen è vera, valutala come primaria e usa missing se resta senza risposta. Tieni distinti bisogni autonomi della stessa email: un limite su scadenza o tempi non copre il diverso bisogno di sapere chi può ritirare, come o con quali requisiti. Assegna explicit_limit_info solo alla richiesta del dato mancante; le altre richieste restano da valutare separatamente. Ogni request deve avere reason non vuota e specifica. unsupportedExtractedRequests serve solo per estrazioni senza base nella richiesta attuale. additionalRequests aggiunge esigenze sfuggite. evidence riporta una citazione letterale breve dall'originale corrente. Esamina anche gli allegati visivi disponibili. Per una richiesta fondata su un allegato visivo, riporta in evidence un breve testo leggibile e in sourceRef il nome esatto dell'allegato; se la parte rilevante non è leggibile, usa undeterminable. Se gli indizi non contengono openRequest e non emerge alcuna esigenza attuale dopo aver valutato il materiale completo, usa noOpenRequests=true con una motivazione breve; in quel caso requests, additionalRequests e unsupportedExtractedRequests restano vuoti. Se manca materiale necessario, indica undeterminableReason. Cortesia e riscontro non sostituiscono risposte, né costituiscono promesse operative.
+${coverageContext ? `Riporta ogni openRequest con lo stesso id e need in requests, anche se omessa o condizionale. Per una conditional, not_applicable vale solo se appliesWhen è falsa; quando è falsa assegna not_applicable anche se la risposta non ripete il ripiego, e non segnalarlo come missing. Se appliesWhen è vera, valutala come primaria e usa missing se resta senza risposta. Tieni distinti bisogni autonomi della stessa email: un limite su scadenza o tempi non copre il diverso bisogno di sapere chi può ritirare, come o con quali requisiti. Assegna explicit_limit_info solo alla richiesta del dato mancante; le altre richieste restano da valutare separatamente. Ogni request deve avere reason non vuota e specifica. unsupportedExtractedRequests serve solo per estrazioni senza base nella richiesta attuale. additionalRequests aggiunge esigenze sfuggite. In evidence indica la chiave @corpo:N del passaggio che esprime il bisogno, se disponibile, oppure una breve citazione letterale corrente. Esamina anche gli allegati visivi disponibili. Per una richiesta fondata su un allegato visivo, riporta in evidence un breve testo leggibile e in sourceRef il nome esatto dell'allegato; se la parte rilevante non è leggibile, usa undeterminable. Se gli indizi non contengono openRequest e non emerge alcuna esigenza attuale dopo aver valutato il materiale completo, usa noOpenRequests=true con una motivazione breve; in quel caso requests, additionalRequests e unsupportedExtractedRequests restano vuoti. Se manca materiale necessario, indica undeterminableReason. Cortesia e riscontro non sostituiscono risposte, né costituiscono promesse operative.
 - addressed: risposta concreta, chiarimento indispensabile o procedura/link/modulo autorizzato dalla KB; mai per una risposta che nega o limita il servizio senza indicare la procedura autorizzata;
 - not_applicable: ripiego non necessario o richiesta risolta;
 - explicit_limit_info: la risposta dichiara il dato mancante proprio per quel need; include la verifica di un allegato quando sourceCompleteness.expectedDocumentMissing=true e segnala l'assenza chiedendone il reinvio; non copre altri need;
@@ -4500,6 +4502,14 @@ Rispondi SOLO con questo JSON (senza markdown):
       requestEvidence: value.requestEvidence, responseEvidence: value.responseEvidence, sourceRef };
   }
 
+  // I riferimenti indicano passaggi del corpo corrente che il modello può citare senza ritrascriverli.
+  _coverageBodyPassages_(body, completeness) {
+    if (!body || !String(body).trim() || (completeness && completeness.bodyTruncated)) return null;
+    const passages = String(body).split(/\r?\n|(?<=[.!?])\s+/);
+    return Object.fromEntries(passages.map(part => part.trim()).filter(Boolean)
+      .map((part, index) => ['@corpo:' + (index + 1), part]));
+  }
+
   _normalizeCoveragePayload_(payload, context = {}, knowledgeBase = '') {
     const fail = reason => { throw new Error('Contratto copertura incompleto o incoerente: ' + reason); };
     if (!payload || payload.evaluated !== true || !Array.isArray(payload.requests) ||
@@ -4507,6 +4517,7 @@ Rispondi SOLO con questo JSON (senza markdown):
     const normalize = value => String(value || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
     const sources = context && context.sources || {};
     const completeness = context && context.completeness || {};
+    const passages = this._coverageBodyPassages_(sources.body, completeness);
     const visualAttachmentReferences = new Set(
       (context && Array.isArray(context.visualAttachments) ? context.visualAttachments : [])
         .map(normalize).filter(Boolean)
@@ -4549,6 +4560,11 @@ Rispondi SOLO con questo JSON (senza markdown):
         : [sources.subject, sources.body, sources.attachments];
       if (original && normalize(row.need) !== normalize(original.need)) fail('need modificato rispetto alla richiesta estratta: ' + row.id);
       const originalEvidence = original && typeof original.evidence === 'string' ? original.evidence : '';
+      const passageKey = row.evidence.trim().toLowerCase();
+      if ((!original || original.source !== 'attachment') && passages &&
+          Object.prototype.hasOwnProperty.call(passages, passageKey)) {
+        row.evidence = passages[passageKey];
+      }
       const evidence = row.evidence;
       const normalizedSources = requestSources.filter(Boolean).map(normalizeSemanticQuote_);
       const matchesText = quote => {
