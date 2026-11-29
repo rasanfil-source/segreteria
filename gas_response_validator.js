@@ -24,6 +24,12 @@ function normalizeValidationScore(score) {
   return Math.max(0, Math.min(1, normalized));
 }
 
+// Uniforma la tipografia per il riscontro delle citazioni testuali.
+function normalizeSemanticQuote_(value) {
+  return String(value || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase()
+    .replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s*([,;:!?])\s*/g, '$1');
+}
+
 // La diagnostica di copertura usa solo indici, stati e codici, senza identificativi o testo libero.
 function buildCoverageItemDiagnostics_(rows) {
   const statuses = ['addressed', 'not_applicable', 'explicit_limit_info', 'explicit_limit_service', 'missing', 'undeterminable'];
@@ -4480,14 +4486,14 @@ Rispondi SOLO con questo JSON (senza markdown):
       return uncertain('Valutazione della presenza assente o incompleta.');
     }
     const normalize = text => String(text || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
-    const request = normalize(value.requestEvidence);
-    const response = normalize(value.responseEvidence);
+    const request = normalizeSemanticQuote_(value.requestEvidence);
+    const response = normalizeSemanticQuote_(value.responseEvidence);
     const sourceRef = typeof value.sourceRef === 'string' ? value.sourceRef.trim() : '';
     const visualEvidence = request && sourceRef &&
       (options.visualAttachmentNames || []).some(name => normalize(name) === normalize(sourceRef));
     if ((value.state === 'incompatible' && (!request || !response)) ||
-        (request && !normalize(options.presenceSource).includes(request) && !visualEvidence) ||
-        (response && !normalize(options.responseText).includes(response))) {
+        (request && !normalizeSemanticQuote_(options.presenceSource).includes(request) && !visualEvidence) ||
+        (response && !normalizeSemanticQuote_(options.responseText).includes(response))) {
       return uncertain('Evidenze della presenza non riscontrabili nelle fonti.');
     }
     return { state: value.state, reason: value.reason.trim(),
@@ -4531,7 +4537,7 @@ Rispondi SOLO con questo JSON (senza markdown):
       const procedureRef = row.procedureSourceRef ||
         (visualAttachmentReferences.has(normalize(row.sourceRef)) ? '' : row.sourceRef);
       row.sourceRefVerified = row.procedureStatus === 'not_applicable' ? null
-        : Boolean(procedureRef && normalize(knowledgeBase).includes(normalize(procedureRef)));
+        : Boolean(procedureRef && normalizeSemanticQuote_(knowledgeBase).includes(normalizeSemanticQuote_(procedureRef)));
       // L'autorizzazione è il giudizio del modello; il riscontro letterale della citazione resta separato.
       row.procedureAuthorized = row.procedureStatus === 'supported' ? true
         : row.procedureStatus === 'unsupported' ? false : null;
@@ -4539,33 +4545,31 @@ Rispondi SOLO con questo JSON (senza markdown):
         unsupportedClaims.push({ text: row.need, reason: row.reason });
       }
       const original = extracted.find(request => request.id === row.id);
-      const sourceText = original && original.source === 'attachment' ? sources.attachments
-        : [sources.subject, sources.body, sources.attachments].filter(Boolean).join('\n');
+      const requestSources = original && original.source === 'attachment' ? [sources.attachments]
+        : [sources.subject, sources.body, sources.attachments];
       if (original && normalize(row.need) !== normalize(original.need)) fail('need modificato rispetto alla richiesta estratta: ' + row.id);
       const originalEvidence = original && typeof original.evidence === 'string' ? original.evidence : '';
       const evidence = row.evidence;
-      const normalizedSource = normalize(sourceText);
-      const originalEvidenceIsGroundedInText = Boolean(
-        originalEvidence && normalizedSource.includes(normalize(originalEvidence))
-      );
+      const normalizedSources = requestSources.filter(Boolean).map(normalizeSemanticQuote_);
+      const matchesText = quote => {
+        const text = normalizeSemanticQuote_(quote);
+        return Boolean(text && normalizedSources.some(source => source.includes(text)));
+      };
+      const originalEvidenceIsGroundedInText = matchesText(originalEvidence);
       const visualSourceIsGrounded = Boolean(
         evidence && completeness.attachmentsVisionAvailable === true &&
         visualAttachmentReferences.has(normalize(row.sourceRef))
       );
-      const evidenceIsGrounded = Boolean(evidence && (
-        normalizedSource.includes(normalize(evidence)) || visualSourceIsGrounded
-      ));
-      const originalEvidenceIsGrounded = !original || Boolean(
-        originalEvidence && (
-          normalizedSource.includes(normalize(originalEvidence)) ||
-          (original.source === 'attachment' && completeness.attachmentsVisionAvailable === true)
-        )
-      );
+      const reviewedEvidenceInText = matchesText(evidence);
+      const evidenceIsGrounded = reviewedEvidenceInText || visualSourceIsGrounded;
       // Riusa l'estratto originale già riscontrato quando il validatore lo parafrasa.
       if (!evidenceIsGrounded && originalEvidenceIsGroundedInText) {
         row.evidence = originalEvidence;
       }
-      if ((!evidenceIsGrounded && !originalEvidenceIsGroundedInText) || !originalEvidenceIsGrounded) {
+      // Per lo stesso id e bisogno, una citazione testuale verificata può correggere la prima estrazione.
+      const visualEvidenceAccepted = visualSourceIsGrounded && (!original ||
+        (original.source === 'attachment' && Boolean(originalEvidence)) || originalEvidenceIsGroundedInText);
+      if (!reviewedEvidenceInText && !originalEvidenceIsGroundedInText && !visualEvidenceAccepted) {
         row.status = 'undeterminable';
         row.reclassificationReason = 'unverified_request_evidence';
         row.reason = 'Evidenza della richiesta non riscontrabile nelle fonti correnti disponibili.';

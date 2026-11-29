@@ -382,6 +382,7 @@ console.log('--- Test MemoryService contextualFlags: parsing, merge e scrittura 
   const memory = Object.create(MemoryService.prototype);
   memory._validateAndNormalizeTimestamp = (value) => value;
   memory._shrinkProvidedInfoToCaps = (topics) => topics;
+  const recentTimestamp = new Date(Date.now() - 86400000).toISOString();
 
   const parsed = memory._rowToObject([
     'thread-flags',
@@ -389,7 +390,7 @@ console.log('--- Test MemoryService contextualFlags: parsing, merge e scrittura 
     'information',
     'standard',
     '[]',
-    '2026-06-01T10:00:00.000Z',
+    recentTimestamp,
     1,
     2,
     '',
@@ -405,7 +406,7 @@ console.log('--- Test MemoryService contextualFlags: parsing, merge e scrittura 
     'information',
     'standard',
     '{"broken":',
-    '2026-06-01T10:00:00.000Z',
+    recentTimestamp,
     1,
     2,
     '',
@@ -440,7 +441,7 @@ console.log('--- Test MemoryService contextualFlags: parsing, merge e scrittura 
     category: 'information',
     tone: 'standard',
     providedInfo: [],
-    lastUpdated: '2026-06-01T10:00:00.000Z',
+    lastUpdated: recentTimestamp,
     messageCount: 1,
     version: 2,
     memorySummary: '',

@@ -31,6 +31,29 @@ function parse(env, value, knowledge = kb) {
   return env.s._parseSemanticResponse(JSON.stringify(value), { coverageRequired: true,
     coverageContext: env.context, knowledgeBase: knowledge, responseText: response });
 }
+// La citazione procedurale ammette varianti tipografiche delle stesse parole.
+for (const [quote, verified] of [["partire da Sant'Eugenio", true], ["arrivare a Sant'Eugenio", false]]) {
+  const result = parse(setup(), payload({}, { procedureSourceRef: quote }), 'Occorre partire da Sant’Eugenio.');
+  assert.equal(result.coverage.requests[0].sourceRefVerified, verified);
+  checked++;
+}
+// La seconda lettura può fornire un estratto fedele per lo stesso bisogno.
+{
+  const message = 'è a titolo gratuito e ,se si, comporta una Prenotazione preventiva!';
+  const need = 'sapere se il film è gratuito e richiede prenotazione';
+  for (const [quote, expected] of [
+    ['è a titolo gratuito e, se si, comporta una Prenotazione preventiva!', true],
+    ['il biglietto è omaggio e il posto va riservato', false]
+  ]) {
+    const env = setup();
+    const extracted = { ...request, need, evidence: 'Ingresso gratuito e prenotazione?' };
+    env.context = env.s._prepareCoverageContext_(message, { requestCoverage: { openRequests: [extracted] } });
+    const source = 'Ingresso libero e gratuito senza riserva di posto';
+    const result = parse(env, payload({}, { need, evidence: quote, sourceRef: source }), source);
+    assert.equal(result.coverage.requests[0].status, expected ? 'addressed' : 'undeterminable');
+    checked++;
+  }
+}
 // Stati e verdetti discordanti attraversano la stessa chiamata, anche con punteggio deterministico pieno.
 for (const procedureStatus of ['supported', 'unsupported', 'uncertain', 'not_applicable']) {
   for (const contentValid of [true, false]) for (const isValid of [true, false]) {

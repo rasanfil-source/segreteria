@@ -10,6 +10,9 @@ const source = 'Sono a Roma ma non posso muovermi. Può venire una persona di fi
 const response = 'Una persona di fiducia può passare in segreteria.';
 const verdict = (state, requestEvidence = '', responseEvidence = '') => ({state, reason: 'Giudizio sui soggetti e sul vincolo.', requestEvidence, responseEvidence});
 const options = {presenceSource: source, responseText: response};
+const travel = {presenceSource: 'Devo partire da Sant’Eugenio.', responseText: 'Cerchi “Passaggi”.'};
+assert.equal(semantic._normalizePresence_(verdict('compatible', "partire da Sant'Eugenio", '"Passaggi"'), travel).state, 'compatible');
+assert.equal(semantic._normalizePresence_(verdict('compatible', "arrivare a Sant'Eugenio", '"Passaggi"'), travel).state, 'uncertain');
 assert.equal(semantic._normalizePresence_(verdict('compatible', 'Può venire una persona di fiducia?', response), options).state, 'compatible');
 assert.equal(semantic._normalizePresence_(verdict('incompatible', 'non posso muovermi', response), options).state, 'incompatible');
 assert.equal(semantic._normalizePresence_(verdict('incompatible'), options).state, 'uncertain');
