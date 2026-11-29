@@ -24,6 +24,32 @@ vm.runInThisContext(code, { filename: gasValidatorPath });
 
 const validator = new ResponseValidator();
 
+// Lo schema aggiunto a un collegamento abbreviato mantiene la destinazione autorizzata.
+for (const [replyUrl, reference, allowed] of [
+  ['https://bit.ly/cineugenio', 'Schede film: bit.ly/cineugenio', true],
+  ['http://bit.ly/cineugenio', 'Schede film: bit.ly/cineugenio', true],
+  ['bit.ly/cineugenio', 'https://bit.ly/cineugenio', true],
+  ['bit.ly/altro', 'https://bit.ly/cineugenio', false],
+  ['https://sig.ra/percorso', '', false],
+  ['https://bit.ly/cineugenio', 'Schede: [bit.ly/cineugenio](https://bit.ly/cineugenio).', true],
+  ['https://bit.ly/altro', 'Schede film: bit.ly/cineugenio', false],
+  ['https://evilbit.ly/cineugenio', 'Schede film: bit.ly/cineugenio', false],
+  ['https://bit.ly/cineugenio?extra=1', 'Schede film: bit.ly/cineugenio', false],
+  ['https://bit.ly/cineugenio', 'Contatto: nome@bit.ly/cineugenio', false],
+  ['https://example.org/a/b', 'https://example.org/a%2Fb', false],
+  ['https://example.org/?a=1&b=2', 'https://example.org/?a=1&amp;b=2', true]
+]) {
+  const result = validator._checkHallucinations('Scheda: ' + replyUrl, reference);
+  assert(!result.errors.includes('URL non presenti nelle informazioni di riferimento') === allowed,
+    'Confronto URL: ' + replyUrl + ' rispetto a ' + reference);
+}
+for (const phrase of ['Gentile Sig.ra/Sig.na', 'Dott.ssa/Prof.', 'V.le/Via',
+  'F.lli/Sorelle', 'P.zza/Via', 'Rev.do/Don']) {
+  const result = validator._checkHallucinations(phrase, '');
+  assert(!result.errors.includes('URL non presenti nelle informazioni di riferimento'),
+    'Abbreviazione riconosciuta come testo: ' + phrase);
+}
+
 console.log('--- Test ResponseValidator: VALIDATION_MIN_SCORE=0 resta valido ---');
 {
   const originalMinScore = CONFIG.VALIDATION_MIN_SCORE;

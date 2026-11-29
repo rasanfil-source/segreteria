@@ -1263,10 +1263,15 @@ var ResponseValidator = class ResponseValidator {
       }
     }
 
-    // URL ammessi solo se presenti nella KB; non decodificare delimitatori percent-encoded.
-    const extractUrls = text => (String(text || '').match(/https?:\/\/[^\s<>"']+/gi) || [])
-      .map(url => url.replace(/[.,;:!?\])}]+$/, '').replace(/&amp;/gi, '&'));
-    const allowedUrls = new Set(extractUrls(safeKnowledgeBase));
+    // I collegamenti senza schema in KB autorizzano l'aggiunta di HTTP o HTTPS.
+    // Percorso, parametri e delimitatori percent-encoded conservano il loro significato.
+    const extractUrls = text => (String(text || '').match(/https?:\/\/[^\s<>"']+|(?<![\w@.\/:-])(?:[a-z0-9-]+\.)+[a-z]{2,63}\/[^\s<>"'\[\]()]*/gi) || [])
+      .map(url => url.replace(/[.,;:!?\])}]+$/, '').replace(/&amp;/gi, '&'))
+      // Le abbreviazioni seguite da una barra sono formule testuali; uno schema esplicito identifica un URL.
+      .filter(url => !/^(?:sig\.(?:ra|na)|dott\.(?:ssa|ore)|prof\.ssa|v\.le|p\.zza|f\.lli|rev\.do)\//i.test(url));
+    const allowedUrls = new Set(extractUrls(safeKnowledgeBase).flatMap(url =>
+      /^https?:\/\//i.test(url) ? [url, url.replace(/^https?:\/\//i, '')]
+        : [url, 'https://' + url, 'http://' + url]));
     const unknownUrls = [...new Set(extractUrls(response))].filter(url => !allowedUrls.has(url));
     if (unknownUrls.length) {
       hallucinations.urls = unknownUrls;
