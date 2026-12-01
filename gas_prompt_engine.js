@@ -3249,10 +3249,10 @@ ${messageDateLines}${currentTime ? `- **Ora locale attuale di sistema (NON MENZI
       'appointment': '📌 Email su APPUNTAMENTO: fornisci info su come fissare appuntamenti.',
       'information': '📌 Richiesta INFORMAZIONI: rispondi basandoti sulla knowledge base. ✅ USA FORMATTAZIONE se 3+ orari/elementi.',
       'sacrament': '📌 Email su SACRAMENTI: fornisci info dettagliate. ✅ USA FORMATTAZIONE per requisiti/date.',
-      'collaboration': '📌 Proposta COLLABORAZIONE: ringrazia e spiega come procedere.',
+      'collaboration': '📌 Proposta COLLABORAZIONE: distingui ricezione e adesione.',
       'complaint': '📌 Possibile RECLAMO: rispondi in modo fattuale, ordinato e risolutivo.',
       'emotional_support': '📌 Supporto PASTORALE: rispondi con massima delicatezza e sobrietà, limitandoti ai fatti e alle soluzioni operative disponibili.',
-      'quotation': '📌 PREVENTIVO/OFFERTA RICEVUTA: Accogli con gratitudine la proposta, distinguendo apprezzamento e adesione; comunica solo il seguito supportato dalle informazioni disponibili.'
+      'quotation': '📌 PREVENTIVO/OFFERTA RICEVUTA: distingui ricezione e adesione.'
     };
 
     if (hints[category]) {
@@ -3337,9 +3337,9 @@ Prosa breve e sobria: riconosci quanto espresso e rispondi alle richieste concre
 2. Rispondi sul punto concreto
 3. Spiega o offri una soluzione
 4. Mantieni tono professionale, sobrio e orientato alla soluzione`;
-    } else if (category === 'quotation') {
-      hint = `**STRUTTURA RISPOSTA RACCOMANDATA (PREVENTIVO/OFFERTA):**
-Accogli con gratitudine l’attenzione e la disponibilità del mittente, commisurando l’apprezzamento al caso concreto e distinguendolo dall’adesione alla proposta. Comunica l’eventuale seguito secondo le informazioni disponibili, senza anticipare decisioni o impegni.`;
+    } else if (category === 'quotation' || category === 'collaboration') {
+      hint = `**STRUTTURA RISPOSTA RACCOMANDATA (PROPOSTA/OFFERTA):**
+Conferma la ricezione ed esprimi un ringraziamento proporzionato, distinguendolo dall’adesione alla proposta. Comunica azioni e impegni solo se autorizzati dalla KB o da decisioni esplicite dei responsabili parrocchiali; altrimenti lascia a loro ogni eventuale seguito. Le richieste del mittente restano proposte da valutare.`;
     } else if (category === 'document_submission' || category === 'document_submission_with_question') {
       hint = `**STRUTTURA RISPOSTA RACCOMANDATA (DOCUMENTAZIONE RICEVUTA):**
 1. Conferma ricezione in una frase.
