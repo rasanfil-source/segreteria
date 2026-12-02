@@ -4232,7 +4232,7 @@ ${coverageContext ? `Riporta ogni openRequest con lo stesso id e need in request
 - addressed: risposta concreta, chiarimento indispensabile o procedura/link/modulo autorizzato dalla KB; mai per una risposta che nega o limita il servizio senza indicare la procedura autorizzata;
 - not_applicable: ripiego non necessario o richiesta risolta;
 - explicit_limit_info: la risposta dichiara il dato mancante proprio per quel need; include la verifica di un allegato quando sourceCompleteness.expectedDocumentMissing=true e segnala l'assenza chiedendone il reinvio; non copre altri need;
-- explicit_limit_service: la risposta nega il servizio (senza canali alternativi) e la KB nega esplicitamente lo stesso servizio; cita la prova in sourceRef;
+- explicit_limit_service: se risposta e KB negano lo stesso servizio senza canali alternativi, usa procedureStatus=supported e cita la KB in sourceRef.
 - missing: esigenza essenziale non trattata; un divieto non sostenuto dalla KB è missing e va anche in unsupportedClaims;
 - undeterminable: materiale necessario assente, indicandolo.
 Per ogni voce valuta procedure, canali, impegni e limiti per la specifica richiesta: procedureStatus=supported se autorizzati dalla KB, unsupported se inventati o contrari alle fonti, uncertain se non valutabili, not_applicable se assenti. Valuta negazioni, soggetti, condizioni ed evento, anche con parole diverse; reason motiva e sourceRef cita la KB per supported. Indicare il canale corretto copre la richiesta, riceverla non equivale a eseguirla. Per evidenze visive sourceRef identifica l'allegato; procedureSourceRef cita la KB.
