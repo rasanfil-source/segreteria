@@ -351,11 +351,18 @@ for (const source of ['email','allegato']) test('estrazione incompleta da '+sour
       attachmentAnalysis:{consistent:true,reason:'',requestPurpose:'information_request',confidence:0.95,
         category:'information',documents:[{index:0,role:'request',request:body}],...malformed}};
   v.semanticValidator._generateSemantic=()=>JSON.stringify(noOpenPayload());
+  const blocks=[];
+  let validatedDraft;
   const out=runScenario(root,{...scenario,response:`<email>${reply}</email>`},{setup(context,services){
+    context.console.warn=line=>{
+      if (line.startsWith('SEMANTIC_CONTRACT_BLOCK ')) blocks.push(JSON.parse(line.slice('SEMANTIC_CONTRACT_BLOCK '.length)));
+    };
     const validate=services.validator.validateResponse;
     services.validator.validateResponse=(...args)=>{
       validate(...args);
-      return v.validateResponse(...args);
+      const checked=v.validateResponse(...args);
+      validatedDraft=checked.validatedResponse;
+      return checked;
     };
   }});
   const prompt=out.effects.find(([event])=>event==='prompt')[1];
@@ -364,6 +371,12 @@ for (const source of ['email','allegato']) test('estrazione incompleta da '+sour
   assert.equal(runtime.validationContext.requestCoverage.extractionIncomplete,true);
   assert.equal(out.result.status,'validation_review');
   assert.equal(out.result.reason,'semantic_contract_error');
+  assert.equal(blocks.length,1);
+  assert.ok(blocks[0].threadId);
+  assert.equal(blocks[0].reason,out.result.reason);
+  assert.match(blocks[0].detail,/Contratto copertura incompleto o incoerente: .+/);
+  assert.ok(validatedDraft);
+  assert.equal(blocks[0].draft,validatedDraft);
   assert.equal(out.effects.some(([event])=>event==='send'),false);
   assert.equal(out.effects.some(([event])=>event==='label.review'),true);
 });

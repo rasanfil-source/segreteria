@@ -5,7 +5,7 @@
 var ThreadValidation = {
   /** validate: ingressi locali espliciti; restituisce i dati della fase. */
   validate(deps, {
-    response, messageDetails, detectedLanguage, shouldUseReceiptOnly, enrichedKnowledgeBase,
+    response, messageDetails, threadId, detectedLanguage, shouldUseReceiptOnly, enrichedKnowledgeBase,
     routedAiCoreLite, routedAiCore, routedDoctrine, messageBodyForSemanticAnalysis,
     effectiveSalutationMode, validationRuntimeContext, fullPrompt, strategyUsedPlan, attemptStrategy,
     fallbackModelName, markFailureForCurrentBurst, result, effectiveSalutationModeKey, attachmentBlobs = []
@@ -25,6 +25,14 @@ var ThreadValidation = {
         result.retryDelayMs = 60000;
         result.retryable = true;
       } else {
+        if (reason === 'semantic_contract_error') {
+          const semantic = checked.details?.semantic?.hallucinations;
+          console.warn('SEMANTIC_CONTRACT_BLOCK ' + JSON.stringify({
+            threadId, reason,
+            detail: semantic?.coverageError || semantic?.error || semantic?.reason || null,
+            draft: finalResponse
+          }));
+        }
         markFailureForCurrentBurst('validation', { reason, validation: checked, subject: messageDetails.subject });
         result.status = 'validation_review';
         result.reviewRequired = true;

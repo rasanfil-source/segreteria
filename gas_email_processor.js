@@ -1007,7 +1007,7 @@ var EmailProcessor = class EmailProcessor {
       if (prepared.terminal) return result;
       const validationServices = this._threadValidationServices_();
       const validated = ThreadValidation.validate(validationServices, {
-        ...message, ...analysis, ...documents, ...knowledge, ...profile, ...routing,
+        ...message, ...analysis, ...documents, ...knowledge, ...profile, ...routing, threadId,
         ...consistency, ...generated, ...prepared, fullPrompt, attachmentBlobs: attachments.attachmentBlobs,
         markFailureForCurrentBurst: messageState.markFailureForCurrentBurst, result
       });
