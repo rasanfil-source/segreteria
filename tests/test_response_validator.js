@@ -550,6 +550,35 @@ assert(
   'la validazione deve esporre l orario inventato come errore'
 );
 
+console.log('--- Refusi nei mesi del solo messaggio originale ---');
+{
+  const context = { temporal: { currentDate: '2026-12-15', messageDate: '2026-12-15', timeZone: 'Europe/Rome' } };
+  const kb = 'Festa di San Josemaría, 25 giugno 2027, ore 19.';
+  const check = (original, arrival, source = kb) => validator._checkHallucinations(
+    'La Messa è il 25 giugno 2027. Il vostro arrivo è previsto il ' + arrival + '.',
+    source, 'Arriviamo il ' + original + '.', context
+  );
+  for (const original of ['26 di giugnio', '26 de GIUGNOO', '26 giuno', '26 giugmo', '26 giungo 2027']) {
+    assert(check(original, '26 giugno 2027').errors.length === 0, 'Mese riconoscibile in ' + original);
+  }
+  assert(check('26 di giugnio', '26 giugno').errors.length === 0, 'Arrivo riportato senza anno');
+  for (const [original, arrival, source] of [
+    ['26 di giugnio', '27 giugno 2027'],
+    ['26 di giugnio', '26 luglio 2027'],
+    ['26 di giugnio', '26 giugno 2030'],
+    ['26 di giugnio 2028', '26 giugno 2027'],
+    ['26 giugnnio', '26 giugno 2027'],
+    ['26 juxio', '26 giugno 2027'], // Compatibile sia con junio che con julio.
+    ['26 giuX', '26 giugno 2027'],
+    ['26 mattina', '26 giugno 2027', kb + ' 26 giugnio 2027']
+  ]) {
+    assert(check(original, arrival, source).errors.some(e => e.includes('Date non in KB')),
+      'Data da bloccare: ' + original + ' -> ' + arrival);
+  }
+  assert(validator._extractExplicitDates_('26 giugnio 2027', new Date()).length === 0,
+    'Il parser ordinario delle risposte mantiene il confronto esatto');
+}
+
 console.log('--- Test hallucination: data esplicita inventata è bloccante ---');
 {
   const inventedDateResult = validator._checkHallucinations(

@@ -1445,11 +1445,12 @@ var ResponseValidator = class ResponseValidator {
         if (monthDayKey) allowedRecurringDates.add(monthDayKey);
       }
     };
-    const collectExplicitDateClaims = (text) => (
-      this._extractExplicitDates_(text || '', dateReference)
+    const collectExplicitDateClaims = (text, options) => (
+      this._extractExplicitDates_(text || '', dateReference, options)
         .map(item => ({
           date: item.date,
           text: item.text,
+          correctedMonth: item.correctedMonth,
           hasExplicitYear: item.hasExplicitYear !== false,
           type: item.hasExplicitYear === false ? 'date_without_year' : 'explicit_date'
         }))
@@ -1459,8 +1460,8 @@ var ResponseValidator = class ResponseValidator {
     collectExplicitDateClaims(safeKnowledgeBase).forEach(item => {
       addAllowedDate(item.date, { recurring: item.hasExplicitYear === false });
     });
-    collectExplicitDateClaims(originalMessage || '').forEach(item => {
-      addAllowedDate(item.date, { recurring: item.hasExplicitYear === false });
+    collectExplicitDateClaims(originalMessage || '', { allowMonthTypos: true }).forEach(item => {
+      addAllowedDate(item.date, { recurring: !item.hasExplicitYear && !item.correctedMonth });
     });
     const scheduleContext = temporalContext && typeof temporalContext === 'object'
       ? temporalContext.scheduleContext
@@ -3518,7 +3519,28 @@ var ResponseValidator = class ResponseValidator {
     return accepted.sort((a, b) => a.index - b.index);
   }
 
-  _extractExplicitDates_(text, referenceDate) {
+  _resolveMonthTypo_(word, monthMap) {
+    // Le forme brevi si confondono facilmente con parole comuni.
+    if (word.length < 5) return null;
+    const candidates = new Set();
+    for (const name of Object.keys(monthMap)) {
+      if (name.length < 5 || Math.abs(name.length - word.length) > 1) continue;
+      let i = 0;
+      while (i < word.length && word[i] === name[i]) i++;
+      // Dopo il primo scarto il resto deve coincidere, anche per due lettere invertite.
+      const matches = word.length === name.length
+        ? word.slice(i + 1) === name.slice(i + 1) ||
+          (word[i] === name[i + 1] && word[i + 1] === name[i] &&
+            word.slice(i + 2) === name.slice(i + 2))
+        : word.length > name.length
+          ? word.slice(i + 1) === name.slice(i)
+          : word.slice(i) === name.slice(i + 1);
+      if (matches) candidates.add(monthMap[name]);
+    }
+    return candidates.size === 1 ? candidates.values().next().value : null;
+  }
+
+  _extractExplicitDates_(text, referenceDate, { allowMonthTypos = false } = {}) {
     const source = String(text || '');
     const normalized = this._stripDiacritics_(source).toLowerCase();
     const monthMap = this._monthNameMap_();
@@ -3551,24 +3573,39 @@ var ResponseValidator = class ResponseValidator {
       addDate(parseInt(match[4], 10), parseInt(match[3], 10), parseInt(match[1], 10), match.index, match[0].length, source.substring(match.index, match.index + match[0].length), { hasExplicitYear: true });
     }
 
+    const addNamedDate = (match, dayText, monthText, yearText) => {
+      const exact = monthMap[monthText];
+      const month = exact || (allowMonthTypos && this._resolveMonthTypo_(monthText, monthMap));
+      if (!month) return;
+      const day = Number(dayText);
+      let year = yearText ? Number(yearText) : referenceYear;
+      // Un mese ricostruito senza anno autorizza solo la prossima occorrenza.
+      const meta = { hasExplicitYear: !!yearText };
+      if (!exact) {
+        meta.correctedMonth = true;
+        if (!yearText && referenceYear &&
+            month * 100 + day < (referenceDate.getMonth() + 1) * 100 + referenceDate.getDate()) {
+          year++;
+        }
+      }
+      addDate(year, month, day, match.index, match[0].length, null, meta);
+    };
+
     const dayMonthYear = /\b([0-2]?\d|3[01])(?:°|º|\.)?\s+(?:di\s+|de\s+|del\s+|d['’]\s*)?([a-z]{3,15})\.?\s+((?:19|20)\d{2})\b/g;
     while ((match = dayMonthYear.exec(normalized)) !== null) {
-      const month = monthMap[match[2]];
-      if (month) addDate(parseInt(match[3], 10), month, parseInt(match[1], 10), match.index, match[0].length, source.substring(match.index, match.index + match[0].length), { hasExplicitYear: true });
+      addNamedDate(match, match[1], match[2], match[3]);
     }
 
     const monthDayYear = /\b([a-z]{3,15})\.?\s+([0-2]?\d|3[01])(?:st|nd|rd|th)?[,]?\s+((?:19|20)\d{2})\b/g;
     while ((match = monthDayYear.exec(normalized)) !== null) {
-      const month = monthMap[match[1]];
-      if (month) addDate(parseInt(match[3], 10), month, parseInt(match[2], 10), match.index, match[0].length, source.substring(match.index, match.index + match[0].length), { hasExplicitYear: true });
+      addNamedDate(match, match[2], match[1], match[3]);
     }
 
     const dayMonth = /\b([0-2]?\d|3[01])(?:°|º|\.)?\s+(?:di\s+|de\s+|del\s+|d['’]\s*)?([a-z]{3,15})\.?\b/g;
     while ((match = dayMonth.exec(normalized)) !== null) {
       const trailing = normalized.substring(match.index + match[0].length, match.index + match[0].length + 8);
-      const month = monthMap[match[2]];
-      if (month && referenceYear && !/^\s*\d{4}\b/.test(trailing)) {
-        addDate(referenceYear, month, parseInt(match[1], 10), match.index, match[0].length, source.substring(match.index, match.index + match[0].length), { hasExplicitYear: false });
+      if (referenceYear && !/^\s*\d{4}\b/.test(trailing)) {
+        addNamedDate(match, match[1], match[2]);
       }
     }
 
