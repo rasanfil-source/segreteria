@@ -660,7 +660,7 @@ CONTESTO STRUTTURALE ALLEGATI:
 - Il testo del mittente contiene segnali di consegna documentale ("in allegato", "allego", "le invio", ecc.).
 - Eventuali parole provenienti da allegati/OCR come "padrino", "madrina", "cresima", "idoneità", "requisiti" NON devono essere interpretate come richiesta informativa.
 - Se nel corpo ci sono domande o richieste operative, anche formulate come desiderio o possibilità, rispondi a quelle; altrimenti classifica come consegna documentazione.
-- Una consegna documentale da parte di un fedele/utente richiede risposta di cortesia: reply_needed deve essere TRUE, salvo spam/newsletter/autorisposta.
+- reply_needed TRUE per documenti consegnati da fedeli/utenti per una pratica parrocchiale, salvo spam, newsletter e autorisposte.
 - Topic consigliato solo se non ci sono domande o richieste operative: "documentazione ricevuta".
 - Non trasformare una consegna di certificato in una richiesta sui requisiti del padrino/madrina.
 ` : '';
@@ -741,10 +741,9 @@ Lo storico non dimostra bisogni emotivi attuali. Se manca il referente, non inve
 
 COMPITI:
 1. Decidi se richiede risposta (reply_needed):
- - TRUE se l'utente pone domande, esprime dubbi o fornisce informazioni nuove/utili (appuntamenti, dati, modifiche).
- - FALSE se è solo un ringraziamento finale (es: \"Grazie mille\", \"Perfetto grazie\", \"Ricevuto\") senza nuove domande o info.
- - FALSE se è newsletter, spam o messaggi di sistema.
- - IMPORTANTE: Se l'utente chiede qualcosa già detto, rispondi TRUE ma con riferimento cordiale alla risposta precedente.
+ - TRUE per domande, richieste o dubbi attuali e aggiornamenti che richiedono riscontro (es. cambi d'orario). Se la domanda è ripetuta, rispondi comunque TRUE rimandando con cortesia alla risposta precedente.
+ - FALSE per sole prese d'atto, ringraziamenti, attese o aggiornamenti che non richiedono risposta, anche quando il mittente attende un riscontro già promesso dalla segreteria.
+ - FALSE per newsletter, spam o messaggi di sistema.
 
 2. Rileva la lingua (language) - codice ISO 639-1 (es: "it", "en", "es", "fr", "de")
 3. Classifica la richiesta (category):
